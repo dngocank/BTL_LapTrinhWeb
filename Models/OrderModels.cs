@@ -18,6 +18,8 @@ namespace BTL_PTTKYC.Models
         [StringLength(255)]
         public string Address { get; set; } = string.Empty;
 
+        public string? District { get; set; }
+
         public string? OrderNotes { get; set; }
 
         [Required(ErrorMessage = "Vui lòng chọn hình thức thanh toán")]
@@ -117,6 +119,7 @@ namespace BTL_PTTKYC.Models
             "Pending" => "bg-warning text-dark",
             "Cancelled" => "bg-danger text-white",
             "CancelRequested" => "bg-warning text-dark",
+            "Refund_Pending" => "bg-danger text-white",
             _ => "bg-secondary text-white"
         };
 
@@ -128,6 +131,7 @@ namespace BTL_PTTKYC.Models
             "Delivered" => "Đã giao hàng thành công (Delivered)",
             "Cancelled" => "Đã hủy đơn (Cancelled)",
             "CancelRequested" => "Chờ Admin duyệt yêu cầu hủy",
+            "Refund_Pending" => $"Chờ hoàn tiền ({PaidAmount:N0}đ)",
             _ => Status
         };
 
@@ -137,6 +141,7 @@ namespace BTL_PTTKYC.Models
             {
                 if (Status == "Cancelled") return $"Đã hủy đơn{(string.IsNullOrEmpty(CancelReason) ? "" : $" (Lý do: {CancelReason})")}";
                 if (Status == "CancelRequested") return "Chờ Quản trị viên (Admin) phê duyệt yêu cầu hủy";
+                if (Status == "Refund_Pending") return $"Chờ hoàn tiền cho khách ({PaidAmount:N0}đ)";
                 if (Status == "Delivered") return "Đã giao hàng thành công (Delivered)";
                 if (Status == "Shipping") return "Đang giao hàng (Shipping)";
                 if (Status == "Paid" || (PaidAmount >= TotalAmount && TotalAmount > 0)) return "Đã thanh toán đủ 100% (Paid)";

@@ -127,7 +127,7 @@
                                 <div class="row g-2 mb-2">
                                     <div class="col-md-6">
                                         <label class="form-label fw-bold small text-dark">Khu vực / Quận Huyện (Hà Nội):</label>
-                                        <select class="form-select form-select-sm" id="cboDistrictQuick">
+                                        <select class="form-select form-select-sm" id="cboDistrictQuick" name="District">
                                             <option value="Đống Đa" data-km="1.5">Quận Đống Đa (Cách shop 1.5 km)</option>
                                             <option value="Thanh Xuân" data-km="3.5">Quận Thanh Xuân (Cách shop 3.5 km)</option>
                                             <option value="Cầu Giấy" data-km="5.0" selected>Quận Cầu Giấy (Cách shop 5.0 km)</option>
@@ -146,11 +146,14 @@
                                         </select>
                                     </div>
                                     <div class="col-md-6">
-                                        <label class="form-label fw-bold small text-dark">Khoảng cách ước tính:</label>
+                                        <label class="form-label fw-bold small text-dark d-flex justify-content-between align-items-center">
+                                            <span>Khoảng cách ước tính:</span>
+                                            <span class="badge bg-secondary-subtle text-secondary" style="font-size: 10px;"><i class="bi bi-lock-fill me-1"></i>Cố định theo quận</span>
+                                        </label>
                                         <div class="input-group input-group-sm">
-                                            <input type="text" inputmode="decimal" id="txtDistanceKmInput" class="form-control text-center fw-bold" value="5.0" placeholder="5.0" autocomplete="off" />
+                                            <input type="text" inputmode="decimal" id="txtDistanceKmInput" class="form-control text-center fw-bold bg-light" value="5.0" placeholder="5.0" readonly title="Khoảng cách được hệ thống cố định tự động theo Quận/Huyện để tính cước chuẩn xác" />
                                             <span class="input-group-text bg-white">km</span>
-                                            <button type="button" class="btn btn-outline-primary" id="btnRecalculateShipping"><i class="bi bi-arrow-repeat"></i> Tính cước</button>
+                                            <button type="button" class="btn btn-outline-secondary" id="btnRecalculateShipping" disabled tabindex="-1"><i class="bi bi-shield-check text-success"></i> Tự động tính</button>
                                         </div>
                                     </div>
                                 </div>

@@ -438,6 +438,40 @@ namespace BTL_PTTKYC.Controllers
             return View(orders);
         }
 
+        [Authorize(Roles = "Customer")]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult CancelOrder(int invoiceId, string cancelReason, string? customReason, string? refundBankInfo, string? returnUrl)
+        {
+            var customerIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(customerIdClaim, out int customerId))
+            {
+                return RedirectToAction("Login");
+            }
+
+            string finalReason = cancelReason;
+            if (string.Equals(cancelReason, "Khác", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(customReason))
+            {
+                finalReason = !string.IsNullOrWhiteSpace(customReason) ? customReason.Trim() : cancelReason;
+            }
+
+            if (_orderRepo.CustomerCancelOrder(invoiceId, customerId, finalReason, refundBankInfo, out string errorMessage))
+            {
+                TempData["SuccessMessage"] = "Đã xử lý yêu cầu hủy đơn hàng #" + invoiceId + " thành công.";
+            }
+            else
+            {
+                TempData["ErrorMessage"] = "Không thể hủy đơn hàng: " + errorMessage;
+            }
+
+            if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            {
+                return Redirect(returnUrl);
+            }
+
+            return RedirectToAction("Orders");
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Logout()

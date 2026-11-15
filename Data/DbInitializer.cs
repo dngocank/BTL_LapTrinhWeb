@@ -215,6 +215,9 @@ namespace BTL_PTTKYC.Data
                 // 3. Ensure warranty schema and technician roles
                 EnsureWarrantySchemaAndTechnician(conn);
 
+                // 3b. Ensure refund workflow schema, constraints and triggers
+                EnsureRefundSchema(conn);
+
                 // 4. Ensure all products have 100% verified working images and rich 24hStore specs
                 SyncProductCatalog(conn);
             }
@@ -474,6 +477,191 @@ namespace BTL_PTTKYC.Data
             catch (Exception ex)
             {
                 Console.WriteLine("EnsureWarrantySchema Error: " + ex.Message);
+            }
+        }
+
+        private static void EnsureRefundSchema(SqlConnection conn)
+        {
+            try
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = @"
+                    -- 1. Cập nhật CK_Invoice_Status cho phép 'Refund_Pending'
+                    DECLARE @chkInvStatus NVARCHAR(200);
+                    SELECT @chkInvStatus = name FROM sys.check_constraints 
+                    WHERE parent_object_id = OBJECT_ID('Invoice') AND definition LIKE '%status%';
+                    IF @chkInvStatus IS NOT NULL
+                    BEGIN
+                        EXEC('ALTER TABLE Invoice DROP CONSTRAINT ' + @chkInvStatus);
+                    END
+                    ALTER TABLE Invoice ADD CONSTRAINT CK_Invoice_Status CHECK (status IN ('Pending', 'Confirmed', 'Shipping', 'Delivered', 'Paid', 'Cancelled', 'CancelRequested', 'Refund_Pending'));
+
+                    -- 2. Cập nhật CK_Payment_Method cho phép 'Refund'
+                    DECLARE @chkPayMethod NVARCHAR(200);
+                    SELECT @chkPayMethod = name FROM sys.check_constraints 
+                    WHERE parent_object_id = OBJECT_ID('Payment') AND definition LIKE '%payment_method%';
+                    IF @chkPayMethod IS NOT NULL
+                    BEGIN
+                        EXEC('ALTER TABLE Payment DROP CONSTRAINT ' + @chkPayMethod);
+                    END
+                    ALTER TABLE Payment ADD CONSTRAINT CK_Payment_Method CHECK (payment_method IN ('Cash', 'Bank Transfer', 'Momo', 'Credit Card', 'Refund'));
+
+                    -- 3. Cập nhật CK_Payment_Amount cho phép số âm (hoàn tiền)
+                    DECLARE @chkPayAmt NVARCHAR(200);
+                    SELECT @chkPayAmt = name FROM sys.check_constraints 
+                    WHERE parent_object_id = OBJECT_ID('Payment') AND definition LIKE '%amount%';
+                    IF @chkPayAmt IS NOT NULL
+                    BEGIN
+                        EXEC('ALTER TABLE Payment DROP CONSTRAINT ' + @chkPayAmt);
+                    END
+                    ALTER TABLE Payment ADD CONSTRAINT CK_Payment_Amount CHECK (amount <> 0);
+
+                    -- 4. Cập nhật Trigger trg_Invoice_AfterUpdateStatus tự động hoàn kho khi Cancelled hoặc Refund_Pending
+                    IF OBJECT_ID('trg_Invoice_AfterUpdateStatus', 'TR') IS NOT NULL
+                        DROP TRIGGER trg_Invoice_AfterUpdateStatus;
+
+                    EXEC('
+                    CREATE TRIGGER trg_Invoice_AfterUpdateStatus
+                    ON Invoice
+                    AFTER UPDATE
+                    AS
+                    BEGIN
+                        SET NOCOUNT ON;
+                        IF NOT UPDATE(status) RETURN;
+
+                        IF EXISTS (SELECT 1 FROM inserted i
+                                   JOIN deleted d ON d.invoice_id = i.invoice_id
+                                   WHERE d.status = ''Cancelled'' AND i.status <> ''Cancelled'')
+                        BEGIN
+                            ROLLBACK TRANSACTION;
+                            THROW 50004, ''A cancelled invoice cannot be reopened.'', 1;
+                        END;
+
+                        -- Hoàn kho khi đơn sang Cancelled hoặc Refund_Pending (không cộng trùng lặp)
+                        UPDATE p
+                        SET p.quantity = p.quantity + x.qty
+                        FROM Product p
+                        JOIN (SELECT d.product_id, SUM(d.quantity) AS qty
+                              FROM Invoice_Detail d
+                              JOIN inserted i  ON i.invoice_id = d.invoice_id
+                              JOIN deleted old ON old.invoice_id = i.invoice_id
+                              WHERE i.status IN (''Cancelled'', ''Refund_Pending'') 
+                                AND old.status NOT IN (''Cancelled'', ''Refund_Pending'')
+                              GROUP BY d.product_id) x ON p.product_id = x.product_id;
+
+                        INSERT INTO Stock_Movement (product_id, movement_type, quantity_change, reference_id, note)
+                        SELECT d.product_id, ''CANCEL_SALE'', d.quantity, d.invoice_id, N''Invoice cancelled / refund pending''
+                        FROM Invoice_Detail d
+                        JOIN inserted i  ON i.invoice_id = d.invoice_id
+                        JOIN deleted old ON old.invoice_id = i.invoice_id
+                        WHERE i.status IN (''Cancelled'', ''Refund_Pending'') 
+                          AND old.status NOT IN (''Cancelled'', ''Refund_Pending'');
+                    END;
+                    ');
+
+                    -- 4b. Cập nhật Trigger trg_Invoice_UpdateCustomerRank tính chi tiêu cho Paid, Shipping, Delivered
+                    IF OBJECT_ID('trg_Invoice_UpdateCustomerRank', 'TR') IS NOT NULL
+                        DROP TRIGGER trg_Invoice_UpdateCustomerRank;
+
+                    EXEC('
+                    CREATE TRIGGER trg_Invoice_UpdateCustomerRank
+                    ON Invoice
+                    AFTER INSERT, UPDATE
+                    AS
+                    BEGIN
+                        SET NOCOUNT ON;
+
+                        UPDATE c
+                        SET c.total_spent = s.spent,
+                            c.rank_id     = r.rank_id
+                        FROM Customer c
+                        JOIN (SELECT customer_id FROM inserted
+                              UNION
+                              SELECT customer_id FROM deleted) a ON a.customer_id = c.customer_id
+                        CROSS APPLY (SELECT ISNULL(SUM(i.total_amount), 0) AS spent
+                                     FROM Invoice i
+                                     WHERE i.customer_id = c.customer_id AND i.status IN (''Paid'', ''Shipping'', ''Delivered'')) s
+                        CROSS APPLY (SELECT TOP 1 mr.rank_id
+                                     FROM MembershipRank mr
+                                     WHERE mr.min_spent <= s.spent
+                                     ORDER BY mr.min_spent DESC) r;
+                    END;
+                    ');
+
+                    -- 5. Cập nhật Trigger trg_Payment_AfterInsert hỗ trợ giao dịch hoàn tiền
+                    IF OBJECT_ID('trg_Payment_AfterInsert', 'TR') IS NOT NULL
+                        DROP TRIGGER trg_Payment_AfterInsert;
+
+                    EXEC('
+                    CREATE TRIGGER trg_Payment_AfterInsert
+                    ON Payment
+                    AFTER INSERT
+                    AS
+                    BEGIN
+                        SET NOCOUNT ON;
+
+                        IF EXISTS (SELECT 1 FROM inserted p
+                                   JOIN Invoice inv ON inv.invoice_id = p.invoice_id
+                                   WHERE inv.status = ''Cancelled'' AND p.amount > 0)
+                        BEGIN
+                            ROLLBACK TRANSACTION;
+                            THROW 50005, ''Cannot add a payment to a cancelled invoice.'', 1;
+                        END;
+
+                        UPDATE inv
+                        SET inv.status = ''Paid''
+                        FROM Invoice inv
+                        WHERE inv.invoice_id IN (SELECT invoice_id FROM inserted WHERE amount > 0)
+                          AND inv.status IN (''Pending'', ''Confirmed'')
+                          AND inv.total_amount > 0
+                          AND (SELECT SUM(p.amount) FROM Payment p WHERE p.invoice_id = inv.invoice_id) >= inv.total_amount;
+                    END;
+                    ');
+
+                    -- 6. Cập nhật Procedure usp_AddPayment cho phép số tiền âm đối với phương thức Refund
+                    IF OBJECT_ID('usp_AddPayment', 'P') IS NOT NULL
+                        DROP PROCEDURE usp_AddPayment;
+
+                    EXEC('
+                    CREATE PROCEDURE usp_AddPayment
+                        @invoice_id      INT,
+                        @payment_method  VARCHAR(50),
+                        @amount          DECIMAL(18,2)
+                    AS
+                    BEGIN
+                        SET NOCOUNT ON;
+                        SET XACT_ABORT ON;
+
+                        BEGIN TRY
+                            IF NOT EXISTS (SELECT 1 FROM Invoice WHERE invoice_id = @invoice_id)
+                                THROW 50020, ''Invoice not found.'', 1;
+
+                            IF EXISTS (SELECT 1 FROM Invoice WHERE invoice_id = @invoice_id AND status = ''Cancelled'' AND @amount > 0)
+                                THROW 50005, ''Cannot add a positive payment to a cancelled invoice.'', 1;
+
+                            IF @amount = 0
+                                THROW 50022, ''Payment amount must not be 0.'', 1;
+
+                            IF @amount < 0 AND @payment_method <> ''Refund''
+                                THROW 50023, ''Negative amount is only permitted for Refund transactions.'', 1;
+
+                            BEGIN TRANSACTION;
+                            INSERT INTO Payment (invoice_id, payment_method, amount)
+                            VALUES (@invoice_id, @payment_method, @amount);
+                            COMMIT TRANSACTION;
+                        END TRY
+                        BEGIN CATCH
+                            IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+                            THROW;
+                        END CATCH;
+                    END;
+                    ');
+                ";
+                cmd.ExecuteNonQuery();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("EnsureRefundSchema Error: " + ex.Message);
             }
         }
 

@@ -257,7 +257,15 @@ namespace BTL_PTTKYC.Controllers
             bool success = _orderRepo.CancelOrder(invoiceId, cancelReason, adminName, out string error);
             if (success)
             {
-                TempData["Success"] = $"Đã hủy đơn hàng #{invoiceId} với lý do \"{cancelReason}\". Tồn kho đã được hoàn lại.";
+                var order = _orderRepo.GetOrderById(invoiceId);
+                if (order != null && order.Status == "Refund_Pending")
+                {
+                    TempData["Success"] = $"Đơn hàng #{invoiceId} đã được hủy và chuyển sang trạng thái [Chờ hoàn tiền (Refund_Pending)] do đã có cọc/thanh toán ({order.PaidAmount:N0}đ). Tồn kho đã được tự động hoàn lại.";
+                }
+                else
+                {
+                    TempData["Success"] = $"Đã hủy đơn hàng #{invoiceId} với lý do \"{cancelReason}\". Tồn kho đã được tự động hoàn lại.";
+                }
             }
             else
             {
@@ -275,11 +283,37 @@ namespace BTL_PTTKYC.Controllers
             bool success = _orderRepo.ApproveCancelOrder(invoiceId, adminName, out string error);
             if (success)
             {
-                TempData["Success"] = $"Đã phê duyệt hủy đơn hàng #{invoiceId}. Tồn kho đã được tự động hoàn lại cho hệ thống.";
+                var order = _orderRepo.GetOrderById(invoiceId);
+                if (order != null && order.Status == "Refund_Pending")
+                {
+                    TempData["Success"] = $"Đã phê duyệt hủy đơn hàng #{invoiceId}. Đơn đã chuyển sang trạng thái [Chờ hoàn tiền (Refund_Pending)] do đã ghi nhận thanh toán ({order.PaidAmount:N0}đ). Tồn kho đã được tự động hoàn lại.";
+                }
+                else
+                {
+                    TempData["Success"] = $"Đã phê duyệt hủy đơn hàng #{invoiceId}. Tồn kho đã được tự động hoàn lại cho hệ thống.";
+                }
             }
             else
             {
                 TempData["Error"] = "Lỗi khi phê duyệt hủy đơn: " + error;
+            }
+
+            return RedirectToAction("OrderDetail", new { id = invoiceId });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public IActionResult ConfirmRefund(int invoiceId)
+        {
+            string adminName = User.Identity?.Name ?? "Quản trị viên (Admin)";
+            bool success = _orderRepo.ConfirmRefund(invoiceId, adminName, out string error);
+            if (success)
+            {
+                TempData["Success"] = $"Đã xác nhận hoàn tiền thành công cho đơn hàng #{invoiceId}. Doanh thu đã được khấu trừ, khách hàng đã nhận được thông báo và đơn hàng chuyển sang Đã Hủy.";
+            }
+            else
+            {
+                TempData["Error"] = "Lỗi khi xác nhận hoàn tiền: " + error;
             }
 
             return RedirectToAction("OrderDetail", new { id = invoiceId });

@@ -654,6 +654,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Khởi tạo hệ thống cập nhật Badge thông báo đỏ (Zalo / Messenger Style)
     initRealtimeBadgeNotifications();
+
+    // Khởi tạo tương tác Modal Hủy đơn hàng cho Khách hàng
+    initCustomerCancelOrderModal();
+
+    // Khởi tạo Polling thời gian thực kiểm tra trạng thái đơn hàng tại trang Xác nhận đơn
+    initConfirmationOrderPolling();
 });
 
 /* ========================================================
@@ -777,7 +783,7 @@ function initCheckoutPage() {
         selectCarrier(this);
     });
 
-    // 3. Xử lý dropdown chọn nhanh Quận/Huyện Hà Nội
+    // 3. Xử lý dropdown chọn nhanh Quận/Huyện Hà Nội (Khoảng cách cố định theo quận)
     $('#cboDistrictQuick').on('change', function () {
         var sel = $(this).find('option:selected');
         var km = parseFloat(sel.data('km')) || 5.0;
@@ -798,37 +804,13 @@ function initCheckoutPage() {
         recalculateShipping(true);
     });
 
-    // 4. Xử lý thay đổi khoảng cách km thủ công (hỗ trợ cả dấu chấm '5.0' lẫn dấu phẩy '5,0')
-    var distanceTimer = null;
+    // 4. Quản lý trạng thái tính cước tự động (Khoảng cách được khóa cứng theo quận)
     var shippingXhr = null;
     var lastCalculatedDistance = -1;
-    var BTN_CALC_DEFAULT_HTML = '<i class="bi bi-arrow-repeat"></i> Tính cước';
-
-    $('#txtDistanceKmInput').on('input', function () {
-        var rawVal = $(this).val();
-        var km = parseDistanceKm(rawVal);
-        $('#hdnShippingDistanceKm').val(km);
-
-        clearTimeout(distanceTimer);
-        distanceTimer = setTimeout(function () {
-            recalculateShipping(false);
-        }, 400);
-    });
-
-    $('#txtDistanceKmInput').on('blur change', function () {
-        var km = parseDistanceKm($(this).val());
-        $(this).val(km);
-        $('#hdnShippingDistanceKm').val(km);
-        if (km !== lastCalculatedDistance) {
-            recalculateShipping(false);
-        }
-    });
+    var BTN_CALC_DEFAULT_HTML = '<i class="bi bi-shield-check text-success"></i> Tự động tính';
 
     $('#btnRecalculateShipping').on('click', function (e) {
         e.preventDefault();
-        var km = parseDistanceKm($('#txtDistanceKmInput').val());
-        $('#txtDistanceKmInput').val(km);
-        $('#hdnShippingDistanceKm').val(km);
         recalculateShipping(true);
     });
 
@@ -1125,28 +1107,43 @@ function initRealtimeBadgeNotifications() {
     }
 
     function fetchBadgeCounts() {
+        // Kiểm tra xem có đang ở giao diện quản trị (_AdminLayout) hay không
+        var isAdminLayout = $('#badgeSidebarOrders').length > 0 || $('#badgeTopbarAlerts').length > 0 || $('body').hasClass('admin-body');
+        var apiUrl = isAdminLayout ? '/Sales/GetRealtimeBadgeCounts' : '/api/notifications/badge-counts';
+
         $.ajax({
-            url: '/api/notifications/badge-counts',
+            url: apiUrl,
             type: 'GET',
             dataType: 'json',
             success: function (res) {
-                if (res && res.success && res.data) {
-                    var d = res.data;
+                var d = (res && res.data) ? res.data : res;
+                if (!d || !d.success) return;
 
-                    // 1. Quản lý nội bộ (Admin / Sales / Warehouse / Tech)
-                    var ordersNeedingAction = (d.ordersNeedingAction !== undefined) ? d.ordersNeedingAction : (d.pendingOrders + d.cancelRequestedOrders);
-                    updateBadge('#badgeSidebarOrders', ordersNeedingAction, ordersNeedingAction > 0);
-                    updateBadge('#badgeSidebarReviews', d.unrepliedReviews, false);
-                    updateBadge('#badgeSidebarLowStock', d.lowStockCount, false);
-                    updateBadge('#badgeSidebarWorkbench', d.activeWarrantyTickets, false);
-                    updateBadge('#badgeSidebarTickets', d.activeWarrantyTickets, false);
-                    updateBadge('#badgeTopbarAlerts', d.totalAdminAlerts, d.totalAdminAlerts > 0);
+                // 1. Quản lý nội bộ (Admin / Sales / Warehouse / Tech)
+                var ordersNeedingAction = (d.ordersNeedingAction !== undefined) ? d.ordersNeedingAction : ((d.pendingOrders || 0) + (d.cancelRequestedOrders || 0) + (d.refundPendingOrders || 0));
+                updateBadge('#badgeSidebarOrders', ordersNeedingAction, ordersNeedingAction > 0);
+                updateBadge('#badgeSidebarReviews', d.unrepliedReviews, false);
+                updateBadge('#badgeSidebarLowStock', d.lowStockCount, false);
+                updateBadge('#badgeSidebarWorkbench', d.activeWarrantyTickets, false);
+                updateBadge('#badgeSidebarTickets', d.activeWarrantyTickets, false);
+                updateBadge('#badgeTopbarAlerts', d.totalAdminAlerts, d.totalAdminAlerts > 0);
 
-                    // 2. Khách hàng cá nhân (Customer)
+                // Cập nhật các badge số lượng cụ thể trong dropdown thông báo
+                updateBadge('#badgeDropdownPending', d.pendingOrders, false);
+                updateBadge('#badgeDropdownCancelRequested', d.cancelRequestedOrders, false);
+                updateBadge('#badgeDropdownRefundPending', d.refundPendingOrders, false);
+                updateBadge('#badgeDropdownReviews', d.unrepliedReviews, false);
+                updateBadge('#badgeDropdownLowStock', d.lowStockCount, false);
+                updateBadge('#badgeDropdownTickets', d.activeWarrantyTickets, false);
+
+                // 2. Khách hàng cá nhân (Customer)
+                if (d.customerActiveOrders !== undefined) {
                     var orderTitle = 'Bạn có ' + (d.customerActiveOrders || 0) + ' đơn hàng đang chờ duyệt/xử lý';
                     $('#badgeCustomerOrders').attr('title', orderTitle);
                     updateBadge('#badgeCustomerOrders', d.customerActiveOrders, d.customerActiveOrders > 0);
+                }
 
+                if (d.customerActiveWarranty !== undefined || d.customerWarrantedDevices !== undefined) {
                     var warrantyCount = (d.customerActiveWarranty && d.customerActiveWarranty > 0) 
                         ? d.customerActiveWarranty 
                         : (d.customerWarrantedDevices || 0);
@@ -1155,10 +1152,10 @@ function initRealtimeBadgeNotifications() {
                         : ('Bạn có ' + (d.customerWarrantedDevices || 0) + ' thiết bị đang còn hạn bảo hành chính hãng');
                     $('#badgeCustomerWarranty').attr('title', warrantyTitle);
                     updateBadge('#badgeCustomerWarranty', warrantyCount, d.customerActiveWarranty > 0);
+                }
 
-                    if (d.customerCartCount !== undefined) {
-                        updateBadge('#cartBadgeCount', d.customerCartCount, false);
-                    }
+                if (d.customerCartCount !== undefined) {
+                    updateBadge('#cartBadgeCount', d.customerCartCount, false);
                 }
             },
             error: function () {
@@ -1167,8 +1164,88 @@ function initRealtimeBadgeNotifications() {
         });
     }
 
-    // Polling định kỳ mỗi 25 giây để đồng bộ số lượng thông báo
-    setInterval(fetchBadgeCounts, 25000);
+    // Chu kỳ Polling: 8 giây cho giao diện Quản trị nội bộ (_AdminLayout), 25 giây cho Storefront
+    var isAdmin = $('#badgeSidebarOrders').length > 0 || $('#badgeTopbarAlerts').length > 0 || $('body').hasClass('admin-body');
+    var intervalMs = isAdmin ? 8000 : 25000;
+
+    setInterval(fetchBadgeCounts, intervalMs);
+}
+
+/* ========================================================
+   REALTIME ORDER STATUS POLLING (CART/CONFIRMATION)
+   ======================================================== */
+function initConfirmationOrderPolling() {
+    var container = document.getElementById('orderConfirmationContainer');
+    if (!container) return;
+
+    var $ = window.jQuery;
+    if (!$) return;
+
+    var invoiceId = $('#confirmationInvoiceId').val() || $(container).data('invoice-id');
+    var currentStatus = $('#confirmationCurrentStatus').val() || $(container).data('current-status');
+
+    if (!invoiceId) return;
+
+    // Nếu đơn hàng đã ở trạng thái kết thúc (Delivered hoặc Cancelled), không cần polling
+    if (currentStatus === 'Delivered' || currentStatus === 'Cancelled') {
+        return;
+    }
+
+    // Polling định kỳ mỗi 4 giây (Giai đoạn 1 Short Polling)
+    var pollInterval = setInterval(function () {
+        $.ajax({
+            url: '/Cart/GetOrderStatusApi?id=' + invoiceId,
+            type: 'GET',
+            dataType: 'json',
+            success: function (res) {
+                if (res && res.success && res.status) {
+                    if (res.status !== currentStatus) {
+                        clearInterval(pollInterval);
+                        // Tự động reload trang để cập nhật giao diện mới nhất cho khách hàng
+                        window.location.reload();
+                    }
+                }
+            },
+            error: function () {
+                // Giữ im lặng khi mất kết nối tạm thời
+            }
+        });
+    }, 4000);
+}
+
+/* ========================================================
+   MODAL HỦY ĐƠN HÀNG DÀNH CHO KHÁCH HÀNG (CUSTOMER CANCEL)
+   ======================================================== */
+function initCustomerCancelOrderModal() {
+    $(document).on('click', '.btn-open-cancel-modal', function (e) {
+        e.preventDefault();
+        var invoiceId = $(this).data('invoice-id') || $(this).attr('data-invoice-id');
+        var paidAmount = parseFloat($(this).data('paid-amount') || $(this).attr('data-paid-amount')) || 0;
+
+        $('#cancelModalInvoiceId').val(invoiceId);
+        $('#cancelModalInvoiceIdText').text(invoiceId);
+
+        if (paidAmount > 0) {
+            $('#cancelModalPaidAmountText').text(Math.round(paidAmount).toLocaleString('vi-VN') + 'đ');
+            $('#cancelModalRefundBox').slideDown();
+            $('#txtCancelRefundBankInfo').attr('required', 'required');
+        } else {
+            $('#cancelModalRefundBox').slideUp();
+            $('#txtCancelRefundBankInfo').removeAttr('required');
+        }
+
+        var modalEl = document.getElementById('modalCustomerCancelOrder');
+        if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+            var modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+            modal.show();
+        }
+    });
+
+    $('#cboCancelReasonPreset').on('change', function () {
+        if ($(this).val() === 'Khác') {
+            $('#txtCancelCustomReason').focus();
+        }
+    });
 }
 
 

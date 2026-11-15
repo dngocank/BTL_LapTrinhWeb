@@ -478,6 +478,41 @@ namespace BTL_PTTKYC.Controllers
                 }
                 ModelState.Remove(nameof(model.Address));
             }
+            else
+            {
+                // BẢO VỆ CHỐNG GIAN LẬN CƯỚC VẬN CHUYỂN PHÍA SERVER:
+                // Tính toán lại khoảng cách và phí ship thực tế theo Quận/Huyện, không tin tưởng số km gửi từ form client
+                string district = !string.IsNullOrWhiteSpace(model.District) ? model.District.Trim() : "Cầu Giấy";
+                decimal verifiedDistance = _shippingService.EstimateDistance("Hà Nội", district);
+                if (verifiedDistance <= 0) verifiedDistance = 5.0m;
+                model.ShippingDistanceKm = verifiedDistance;
+
+                decimal netValue = Math.Max(0, model.SubTotal - model.DiscountAmount);
+                var quoteReq = new ShippingQuoteRequest
+                {
+                    DestinationProvince = "Hà Nội",
+                    DestinationDistrict = district,
+                    DestinationAddress = model.Address,
+                    DistanceKm = verifiedDistance,
+                    DeclaredValue = netValue > 0 ? netValue : 15000000m
+                };
+
+                var quoteResult = _shippingService.CalculateShipping(quoteReq);
+                var feasibleCarriers = quoteResult.AvailableCarriers.Where(c => c.IsFeasible).ToList();
+
+                var selectedCarrier = feasibleCarriers.FirstOrDefault(c => !string.IsNullOrEmpty(model.ShippingCarrier) && c.CarrierId.Equals(model.ShippingCarrier, StringComparison.OrdinalIgnoreCase))
+                                      ?? quoteResult.BestCarrier
+                                      ?? feasibleCarriers.FirstOrDefault();
+
+                decimal calculatedShippingFee = selectedCarrier?.FinalFee ?? 30000m;
+                model.ShippingFee = calculatedShippingFee;
+                if (selectedCarrier != null)
+                {
+                    model.ShippingCarrier = selectedCarrier.CarrierId;
+                    model.ShippingCarrierName = selectedCarrier.CarrierName;
+                    model.ShippingServiceType = selectedCarrier.ServiceName;
+                }
+            }
 
             model.TotalAmount = Math.Max(0, model.SubTotal - model.DiscountAmount) + model.ShippingFee;
 
@@ -695,6 +730,38 @@ namespace BTL_PTTKYC.Controllers
                 TempData["ErrorMessage"] = error;
             }
             return RedirectToAction("Confirmation", new { id = invoiceId });
+        }
+
+        [HttpGet]
+        public IActionResult GetOrderStatusApi(int id)
+        {
+            var order = _orderRepo.GetOrderById(id);
+            if (order == null)
+            {
+                return Json(new { success = false, message = "Đơn hàng không tồn tại." });
+            }
+
+            // Kiểm tra quyền chủ đơn hàng nếu đang đăng nhập dưới vai trò Customer
+            if (User.Identity != null && User.Identity.IsAuthenticated && User.IsInRole("Customer"))
+            {
+                var custIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                if (int.TryParse(custIdClaim, out int currentCustomerId) && order.CustomerId != currentCustomerId)
+                {
+                    return Json(new { success = false, message = "Không có quyền truy cập thông tin đơn hàng này." });
+                }
+            }
+
+            return Json(new
+            {
+                success = true,
+                invoiceId = order.InvoiceId,
+                status = order.Status,
+                statusVietnamese = order.StatusVietnamese,
+                paidAmount = order.PaidAmount,
+                totalAmount = order.TotalAmount,
+                cancelReason = order.CancelReason,
+                isFullyPaid = order.IsFullyPaid
+            });
         }
     }
 }

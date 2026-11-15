@@ -12,13 +12,15 @@ namespace BTL_PTTKYC.Controllers
         private readonly ReviewRepository _reviewRepo;
         private readonly ProductRepository _productRepo;
         private readonly PromotionRepository _promotionRepo;
+        private readonly BTL_PTTKYC.Services.IBadgeService _badgeService;
 
-        public SalesController(OrderRepository orderRepo, ReviewRepository reviewRepo, ProductRepository productRepo, PromotionRepository promotionRepo)
+        public SalesController(OrderRepository orderRepo, ReviewRepository reviewRepo, ProductRepository productRepo, PromotionRepository promotionRepo, BTL_PTTKYC.Services.IBadgeService badgeService)
         {
             _orderRepo = orderRepo;
             _reviewRepo = reviewRepo;
             _productRepo = productRepo;
             _promotionRepo = promotionRepo;
+            _badgeService = badgeService;
         }
 
         // 1. ORDERS
@@ -175,6 +177,25 @@ namespace BTL_PTTKYC.Controllers
             return RedirectToAction("OrderDetail", new { id = invoiceId });
         }
 
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Authorize(Roles = "Admin")]
+        public IActionResult ConfirmRefund(int invoiceId)
+        {
+            string adminName = User.Identity?.Name ?? "Quản trị viên";
+            bool success = _orderRepo.ConfirmRefund(invoiceId, adminName, out string error);
+            if (success)
+            {
+                TempData["Success"] = $"Đã xác nhận hoàn tiền thành công cho đơn hàng #{invoiceId}. Hệ thống đã ghi nhận giao dịch hoàn tiền vào Payment, khấu trừ doanh thu Dashboard và chuyển trạng thái đơn sang Đã Hủy.";
+            }
+            else
+            {
+                TempData["Error"] = "Lỗi khi xác nhận hoàn tiền: " + error;
+            }
+
+            return RedirectToAction("OrderDetail", new { id = invoiceId });
+        }
+
         // 2. REVIEWS
         public IActionResult Reviews(int? productId = null, int? rating = null)
         {
@@ -285,6 +306,29 @@ namespace BTL_PTTKYC.Controllers
             }
 
             return RedirectToAction("Promotions");
+        }
+
+        // 4. REALTIME BADGE API
+        [HttpGet]
+        public IActionResult GetRealtimeBadgeCounts()
+        {
+            var counts = _badgeService.GetBadgeCounts(null);
+            return Json(new
+            {
+                success = true,
+                pendingOrders = counts.PendingOrders,
+                cancelRequestedOrders = counts.CancelRequestedOrders,
+                refundPendingOrders = counts.RefundPendingOrders,
+                ordersNeedingAction = counts.OrdersNeedingAction,
+                paidOrders = counts.PaidOrders,
+                shippingOrders = counts.ShippingOrders,
+                deliveredOrders = counts.DeliveredOrders,
+                lowStockCount = counts.LowStockCount,
+                unrepliedReviews = counts.UnrepliedReviews,
+                activeWarrantyTickets = counts.ActiveWarrantyTickets,
+                totalAdminAlerts = counts.TotalAdminAlerts,
+                totalSalesAlerts = counts.TotalSalesAlerts
+            });
         }
     }
 }

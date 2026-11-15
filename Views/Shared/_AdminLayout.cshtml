@@ -254,7 +254,7 @@
                                 <li>
                                     <a class="dropdown-item d-flex align-items-center justify-content-between py-2 rounded mt-1" asp-controller="Sales" asp-action="Orders" asp-route-status="Pending">
                                         <span class="small"><i class="bi bi-clock-history text-warning me-2"></i>Đơn hàng chờ duyệt</span>
-                                        <span class="badge-notify-zalo">@badges.PendingOrders</span>
+                                        <span class="badge-notify-zalo" id="badgeDropdownPending">@badges.PendingOrders</span>
                                     </a>
                                 </li>
                             }
@@ -263,7 +263,16 @@
                                 <li>
                                     <a class="dropdown-item d-flex align-items-center justify-content-between py-2 rounded mt-1" asp-controller="Sales" asp-action="Orders" asp-route-status="CancelRequested">
                                         <span class="small"><i class="bi bi-exclamation-diamond text-danger me-2"></i>Đơn yêu cầu hủy cần duyệt</span>
-                                        <span class="badge-notify-zalo">@badges.CancelRequestedOrders</span>
+                                        <span class="badge-notify-zalo" id="badgeDropdownCancelRequested">@badges.CancelRequestedOrders</span>
+                                    </a>
+                                </li>
+                            }
+                            @if (badges.RefundPendingOrders > 0)
+                            {
+                                <li>
+                                    <a class="dropdown-item d-flex align-items-center justify-content-between py-2 rounded mt-1" asp-controller="Sales" asp-action="Orders" asp-route-status="Refund_Pending">
+                                        <span class="small"><i class="bi bi-arrow-repeat text-danger me-2"></i>Đơn chờ hoàn tiền cho khách</span>
+                                        <span class="badge-notify-zalo" id="badgeDropdownRefundPending">@badges.RefundPendingOrders</span>
                                     </a>
                                 </li>
                             }
@@ -272,7 +281,7 @@
                                 <li>
                                     <a class="dropdown-item d-flex align-items-center justify-content-between py-2 rounded mt-1" asp-controller="Sales" asp-action="Reviews">
                                         <span class="small"><i class="bi bi-chat-heart text-info me-2"></i>Đánh giá chưa phản hồi</span>
-                                        <span class="badge-notify-zalo">@badges.UnrepliedReviews</span>
+                                        <span class="badge-notify-zalo" id="badgeDropdownReviews">@badges.UnrepliedReviews</span>
                                     </a>
                                 </li>
                             }
@@ -281,7 +290,7 @@
                                 <li>
                                     <a class="dropdown-item d-flex align-items-center justify-content-between py-2 rounded mt-1" asp-controller="Warehouse" asp-action="Inventory">
                                         <span class="small"><i class="bi bi-boxes text-danger me-2"></i>Cảnh báo tồn kho thấp (&le; 5)</span>
-                                        <span class="badge-notify-zalo">@badges.LowStockCount</span>
+                                        <span class="badge-notify-zalo" id="badgeDropdownLowStock">@badges.LowStockCount</span>
                                     </a>
                                 </li>
                             }
@@ -290,7 +299,7 @@
                                 <li>
                                     <a class="dropdown-item d-flex align-items-center justify-content-between py-2 rounded mt-1" asp-controller="Technician" asp-action="Tickets" asp-route-status="PENDING_ACTIVE">
                                         <span class="small"><i class="bi bi-tools text-primary me-2"></i>Phiếu bảo hành đang xử lý</span>
-                                        <span class="badge-notify-zalo">@badges.ActiveWarrantyTickets</span>
+                                        <span class="badge-notify-zalo" id="badgeDropdownTickets">@badges.ActiveWarrantyTickets</span>
                                     </a>
                                 </li>
                             }

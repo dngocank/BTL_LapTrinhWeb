@@ -46,6 +46,13 @@
                         <span class="badge-notify-zalo ms-1 badge-pulse">@orderStats.CancelRequestedOrders</span>
                     }
                 </a>
+                <a asp-action="Orders" asp-route-status="Refund_Pending" class="btn btn-sm rounded-pill px-3 @(currentStatus == "Refund_Pending" ? "btn-danger fw-bold shadow-sm" : "btn-light border text-dark")">
+                    <i class="bi bi-arrow-repeat me-1 text-danger"></i>Chờ hoàn tiền
+                    @if (orderStats.RefundPendingOrders > 0)
+                    {
+                        <span class="badge-notify-zalo ms-1 badge-pulse">@orderStats.RefundPendingOrders</span>
+                    }
+                </a>
                 <a asp-action="Orders" asp-route-status="Cancelled" class="btn btn-sm rounded-pill px-3 @(currentStatus == "Cancelled" ? "btn-danger shadow-sm" : "btn-light border text-dark")">
                     <i class="bi bi-x-circle me-1 text-danger"></i>Đã hủy
                 </a>
@@ -156,6 +163,11 @@
                                 else if (order.Status == "CancelRequested")
                                 {
                                     <span class="badge bg-warning text-dark"><i class="bi bi-clock-history me-1"></i>Chờ duyệt hủy</span>
+                                }
+                                else if (order.Status == "Refund_Pending")
+                                {
+                                    <span class="badge bg-danger"><i class="bi bi-arrow-repeat me-1"></i>Chờ hoàn tiền</span>
+                                    <div class="small text-danger fw-bold" style="font-size: 0.75rem;">Hoàn: @order.PaidAmount.ToString("N0")đ</div>
                                 }
                                 else if (order.Status == "Pending")
                                 {

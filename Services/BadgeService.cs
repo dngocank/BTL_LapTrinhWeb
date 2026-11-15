@@ -41,6 +41,10 @@ namespace BTL_PTTKYC.Services
                         {
                             model.CancelRequestedOrders = cnt;
                         }
+                        else if (status.Equals("Refund_Pending", StringComparison.OrdinalIgnoreCase))
+                        {
+                            model.RefundPendingOrders = cnt;
+                        }
                         else if (status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
                         {
                             model.PaidOrders = cnt;
@@ -89,8 +93,8 @@ namespace BTL_PTTKYC.Services
                 // 5. Nếu có thông tin tài khoản khách hàng đang đăng nhập
                 if (customerId.HasValue && customerId.Value > 0)
                 {
-                    // Đơn hàng đang xử lý hoặc đang giao của khách (Pending, Paid, Shipping, CancelRequested)
-                    using (var cmd = new SqlCommand("SELECT COUNT(*) FROM Invoice WHERE customer_id = @cid AND status IN ('Pending', 'Paid', 'Shipping', 'CancelRequested')", conn))
+                    // Đơn hàng đang xử lý hoặc đang giao của khách (Pending, Paid, Shipping, CancelRequested, Refund_Pending)
+                    using (var cmd = new SqlCommand("SELECT COUNT(*) FROM Invoice WHERE customer_id = @cid AND status IN ('Pending', 'Paid', 'Shipping', 'CancelRequested', 'Refund_Pending')", conn))
                     {
                         cmd.Parameters.AddWithValue("@cid", customerId.Value);
                         var obj = cmd.ExecuteScalar();

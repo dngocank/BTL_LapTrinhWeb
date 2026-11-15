@@ -380,21 +380,174 @@ namespace BTL_PTTKYC.Data
             }
         }
 
-        // 2. Admin phê duyệt hủy đơn (Kích hoạt hoàn kho và đổi trạng thái thành Cancelled)
+        // 1b. Khách hàng chủ động hủy đơn hàng (Nếu chưa thanh toán: hủy ngay & hoàn kho; Nếu đã cọc/thanh toán: gửi yêu cầu hủy chờ hoàn tiền)
+        public bool CustomerCancelOrder(int invoiceId, int customerId, string reason, string? refundBankInfo, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+            try
+            {
+                using var conn = new SqlConnection(_connectionString);
+                conn.Open();
+
+                // Kiểm tra quyền sở hữu và trạng thái đơn hàng
+                var sqlCheck = @"
+                    SELECT i.customer_id, i.status, i.total_amount,
+                           ISNULL((SELECT SUM(amount) FROM Payment WHERE invoice_id = i.invoice_id), 0) AS paid_amount
+                    FROM Invoice i
+                    WHERE i.invoice_id = @id";
+
+                using var cmdCheck = new SqlCommand(sqlCheck, conn);
+                cmdCheck.Parameters.AddWithValue("@id", invoiceId);
+                using var reader = cmdCheck.ExecuteReader();
+                if (!reader.Read())
+                {
+                    errorMessage = "Đơn hàng không tồn tại.";
+                    return false;
+                }
+
+                int orderCustomerId = Convert.ToInt32(reader["customer_id"]);
+                string status = reader["status"].ToString()!;
+                decimal totalAmount = Convert.ToDecimal(reader["total_amount"]);
+                decimal paidAmount = Convert.ToDecimal(reader["paid_amount"]);
+                reader.Close();
+
+                if (orderCustomerId != customerId)
+                {
+                    errorMessage = "Quý khách không có quyền thao tác trên đơn hàng này.";
+                    return false;
+                }
+
+                if (status == "Cancelled")
+                {
+                    errorMessage = "Đơn hàng này đã được hủy trước đó.";
+                    return false;
+                }
+
+                if (status == "CancelRequested")
+                {
+                    errorMessage = "Đơn hàng này đã được gửi yêu cầu hủy và đang chờ nhân viên kiểm tra xử lý.";
+                    return false;
+                }
+
+                if (status == "Shipping" || status == "Delivered")
+                {
+                    errorMessage = "Đơn hàng đang vận chuyển hoặc đã giao thành công, không thể tự hủy. Quý khách vui lòng liên hệ hotline 0396166509 để được hỗ trợ.";
+                    return false;
+                }
+
+                string cleanReason = string.IsNullOrWhiteSpace(reason) ? "Khách hàng đổi ý, không có nhu cầu mua nữa" : reason.Trim();
+
+                // TRƯỜNG HỢP 1: Đơn hàng CHƯA thanh toán / chưa cọc (PaidAmount <= 0)
+                // Hủy ngay lập tức -> Trigger trg_Invoice_AfterUpdateStatus tự động hoàn kho
+                if (paidAmount <= 0)
+                {
+                    var sqlCancel = @"
+                        UPDATE Invoice 
+                        SET status = 'Cancelled',
+                            cancel_reason = @reason,
+                            cancel_requested_by = N'Khách hàng',
+                            cancel_requested_at = GETDATE(),
+                            cancel_approved_by = N'Tự động duyệt (Chưa thanh toán)',
+                            cancel_approved_at = GETDATE(),
+                            order_notes = ISNULL(order_notes + ' | ', '') + N'[Khách hàng tự hủy: ' + @reason + ']'
+                        WHERE invoice_id = @id AND status <> 'Cancelled'";
+
+                    using var cmdCancel = new SqlCommand(sqlCancel, conn);
+                    cmdCancel.Parameters.AddWithValue("@id", invoiceId);
+                    cmdCancel.Parameters.AddWithValue("@reason", cleanReason);
+
+                    int rows = cmdCancel.ExecuteNonQuery();
+                    return rows > 0;
+                }
+                else
+                {
+                    // TRƯỜNG HỢP 2: Đơn hàng ĐÃ cọc hoặc thanh toán (PaidAmount > 0)
+                    // Chuyển sang CancelRequested để Admin/Sales đối soát hoàn tiền cho khách
+                    string fullReason = cleanReason;
+                    if (!string.IsNullOrWhiteSpace(refundBankInfo))
+                    {
+                        fullReason += " | Thông tin nhận hoàn tiền: " + refundBankInfo.Trim();
+                    }
+
+                    var sqlRequest = @"
+                        UPDATE Invoice 
+                        SET status = 'CancelRequested',
+                            cancel_reason = @reason,
+                            cancel_requested_by = N'Khách hàng',
+                            cancel_requested_at = GETDATE(),
+                            order_notes = ISNULL(order_notes + ' | ', '') + N'[Khách hàng yêu cầu hủy đơn đã cọc: ' + @reason + ']'
+                        WHERE invoice_id = @id AND status <> 'Cancelled'";
+
+                    using var cmdRequest = new SqlCommand(sqlRequest, conn);
+                    cmdRequest.Parameters.AddWithValue("@id", invoiceId);
+                    cmdRequest.Parameters.AddWithValue("@reason", fullReason);
+
+                    int rows = cmdRequest.ExecuteNonQuery();
+                    return rows > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                return false;
+            }
+        }
+
+        // 2. Admin phê duyệt hủy đơn (Nếu chưa thanh toán: Cancelled & hoàn kho; Nếu đã cọc/thanh toán: Refund_Pending & hoàn kho)
         public bool ApproveCancelOrder(int invoiceId, string approvedBy, out string errorMessage)
         {
             errorMessage = string.Empty;
             try
             {
                 using var conn = new SqlConnection(_connectionString);
-                using var cmd = new SqlCommand("usp_CancelInvoice", conn);
-                cmd.CommandType = CommandType.StoredProcedure;
-                cmd.Parameters.AddWithValue("@invoice_id", invoiceId);
-                cmd.Parameters.AddWithValue("@approved_by", approvedBy);
-
                 conn.Open();
-                cmd.ExecuteNonQuery();
-                return true;
+
+                var sqlCheck = @"
+                    SELECT status, total_amount, 
+                           ISNULL((SELECT SUM(amount) FROM Payment WHERE invoice_id = i.invoice_id), 0) AS paid_amount,
+                           cancel_reason
+                    FROM Invoice i
+                    WHERE invoice_id = @id";
+
+                using var cmdCheck = new SqlCommand(sqlCheck, conn);
+                cmdCheck.Parameters.AddWithValue("@id", invoiceId);
+                using var reader = cmdCheck.ExecuteReader();
+                if (!reader.Read())
+                {
+                    errorMessage = "Đơn hàng không tồn tại.";
+                    return false;
+                }
+
+                string status = reader["status"].ToString()!;
+                decimal paidAmount = Convert.ToDecimal(reader["paid_amount"]);
+                string reason = reader["cancel_reason"] != DBNull.Value ? reader["cancel_reason"].ToString()! : "Admin phê duyệt hủy đơn";
+                reader.Close();
+
+                if (status == "Cancelled")
+                {
+                    errorMessage = "Đơn hàng này đã được hủy trước đó.";
+                    return false;
+                }
+
+                // Phân nhánh logic theo số tiền đã thanh toán:
+                // Trường hợp 1: Chưa thanh toán (PaidAmount == 0) -> Chuyển sang Cancelled (Trigger tự động hoàn kho)
+                // Trường hợp 2: Đã thanh toán / cọc (PaidAmount > 0) -> Chuyển sang Refund_Pending (Trigger tự động hoàn kho)
+                string targetStatus = paidAmount > 0 ? "Refund_Pending" : "Cancelled";
+
+                var sqlUpdate = @"
+                    UPDATE Invoice 
+                    SET status = @targetStatus,
+                        cancel_approved_by = @approvedBy,
+                        cancel_approved_at = GETDATE()
+                    WHERE invoice_id = @id";
+
+                using var cmdUpdate = new SqlCommand(sqlUpdate, conn);
+                cmdUpdate.Parameters.AddWithValue("@id", invoiceId);
+                cmdUpdate.Parameters.AddWithValue("@targetStatus", targetStatus);
+                cmdUpdate.Parameters.AddWithValue("@approvedBy", approvedBy);
+
+                int rows = cmdUpdate.ExecuteNonQuery();
+                return rows > 0;
             }
             catch (Exception ex)
             {
@@ -417,7 +570,7 @@ namespace BTL_PTTKYC.Data
                         cancel_reason = NULL,
                         cancel_requested_by = NULL,
                         cancel_requested_at = NULL
-                    WHERE invoice_id = @id AND status = 'CancelRequested'";
+                    WHERE invoice_id = @id AND status IN ('CancelRequested', 'Refund_Pending')";
 
                 using var cmd = new SqlCommand(sql, conn);
                 cmd.Parameters.AddWithValue("@id", invoiceId);
@@ -427,7 +580,7 @@ namespace BTL_PTTKYC.Data
                 int rows = cmd.ExecuteNonQuery();
                 if (rows == 0)
                 {
-                    errorMessage = "Đơn hàng không ở trạng thái chờ duyệt hủy.";
+                    errorMessage = "Đơn hàng không ở trạng thái chờ duyệt hủy hoặc chờ hoàn tiền.";
                     return false;
                 }
                 return true;
@@ -439,7 +592,7 @@ namespace BTL_PTTKYC.Data
             }
         }
 
-        // 4. Hủy trực tiếp (Admin có quyền hủy ngay kèm lý do chi tiết)
+        // 4. Hủy trực tiếp (Admin hủy ngay kèm phân nhánh: nếu đã thanh toán thì sang Refund_Pending, nếu chưa thì sang Cancelled)
         public bool CancelOrder(int invoiceId, out string errorMessage)
         {
             return CancelOrder(invoiceId, "Quản trị viên hủy đơn hàng trực tiếp", "Admin", out errorMessage);
@@ -451,15 +604,174 @@ namespace BTL_PTTKYC.Data
             try
             {
                 using var conn = new SqlConnection(_connectionString);
-                using var cmd = new SqlCommand("usp_CancelInvoice", conn);
-                cmd.CommandType = CommandType.StoredProcedure;
-                cmd.Parameters.AddWithValue("@invoice_id", invoiceId);
-                cmd.Parameters.AddWithValue("@reason", string.IsNullOrWhiteSpace(reason) ? "Không có lý do chi tiết" : reason.Trim());
-                cmd.Parameters.AddWithValue("@approved_by", approvedBy);
-
                 conn.Open();
-                cmd.ExecuteNonQuery();
-                return true;
+
+                var sqlCheck = @"
+                    SELECT status, total_amount, 
+                           ISNULL((SELECT SUM(amount) FROM Payment WHERE invoice_id = i.invoice_id), 0) AS paid_amount
+                    FROM Invoice i
+                    WHERE invoice_id = @id";
+
+                using var cmdCheck = new SqlCommand(sqlCheck, conn);
+                cmdCheck.Parameters.AddWithValue("@id", invoiceId);
+                using var reader = cmdCheck.ExecuteReader();
+                if (!reader.Read())
+                {
+                    errorMessage = "Đơn hàng không tồn tại.";
+                    return false;
+                }
+
+                string status = reader["status"].ToString()!;
+                decimal paidAmount = Convert.ToDecimal(reader["paid_amount"]);
+                reader.Close();
+
+                if (status == "Cancelled")
+                {
+                    errorMessage = "Đơn hàng này đã được hủy trước đó.";
+                    return false;
+                }
+
+                // Phân nhánh logic:
+                // Trường hợp 1: PaidAmount == 0 -> Cancelled (Hoàn kho qua trigger)
+                // Trường hợp 2: PaidAmount > 0 -> Refund_Pending (Hoàn kho qua trigger, chờ hoàn tiền)
+                string targetStatus = paidAmount > 0 ? "Refund_Pending" : "Cancelled";
+                string cleanReason = string.IsNullOrWhiteSpace(reason) ? "Quản trị viên hủy đơn hàng" : reason.Trim();
+
+                var sqlUpdate = @"
+                    UPDATE Invoice 
+                    SET status = @targetStatus,
+                        cancel_reason = @reason,
+                        cancel_approved_by = @approvedBy,
+                        cancel_approved_at = GETDATE()
+                    WHERE invoice_id = @id";
+
+                using var cmdUpdate = new SqlCommand(sqlUpdate, conn);
+                cmdUpdate.Parameters.AddWithValue("@id", invoiceId);
+                cmdUpdate.Parameters.AddWithValue("@targetStatus", targetStatus);
+                cmdUpdate.Parameters.AddWithValue("@reason", cleanReason);
+                cmdUpdate.Parameters.AddWithValue("@approvedBy", approvedBy);
+
+                int rows = cmdUpdate.ExecuteNonQuery();
+                return rows > 0;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                return false;
+            }
+        }
+
+        // 5. Admin xác nhận đã hoàn tiền cho khách (Confirm Refund)
+        public bool ConfirmRefund(int invoiceId, string approvedBy, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+            try
+            {
+                using var conn = new SqlConnection(_connectionString);
+                conn.Open();
+
+                // Lấy thông tin hóa đơn và khách hàng
+                var sqlCheck = @"
+                    SELECT i.customer_id, i.status, i.total_amount, c.phone, c.customer_name,
+                           ISNULL((SELECT SUM(amount) FROM Payment WHERE invoice_id = i.invoice_id), 0) AS paid_amount
+                    FROM Invoice i
+                    JOIN Customer c ON c.customer_id = i.customer_id
+                    WHERE i.invoice_id = @id";
+
+                using var cmdCheck = new SqlCommand(sqlCheck, conn);
+                cmdCheck.Parameters.AddWithValue("@id", invoiceId);
+                using var reader = cmdCheck.ExecuteReader();
+                if (!reader.Read())
+                {
+                    errorMessage = "Đơn hàng không tồn tại.";
+                    return false;
+                }
+
+                int customerId = Convert.ToInt32(reader["customer_id"]);
+                string status = reader["status"].ToString()!;
+                decimal paidAmount = Convert.ToDecimal(reader["paid_amount"]);
+                string customerPhone = reader["phone"] != DBNull.Value ? reader["phone"].ToString()! : "";
+                reader.Close();
+
+                if (status == "Cancelled")
+                {
+                    errorMessage = "Đơn hàng này đã được xác nhận hoàn tiền và hủy trước đó.";
+                    return false;
+                }
+
+                if (status != "Refund_Pending")
+                {
+                    errorMessage = $"Đơn hàng đang ở trạng thái [{status}], không phải trạng thái chờ hoàn tiền (Refund_Pending).";
+                    return false;
+                }
+
+                using var tx = conn.BeginTransaction();
+                try
+                {
+                    // 1. Nếu có tiền đã thanh toán -> Ghi nhận giao dịch hoàn tiền số âm vào bảng Payment
+                    if (paidAmount > 0)
+                    {
+                        var sqlPay = @"
+                            INSERT INTO Payment (invoice_id, payment_method, amount, payment_date)
+                            VALUES (@id, 'Refund', @negAmount, GETDATE())";
+
+                        using var cmdPay = new SqlCommand(sqlPay, conn, tx);
+                        cmdPay.Parameters.AddWithValue("@id", invoiceId);
+                        cmdPay.Parameters.AddWithValue("@negAmount", -paidAmount);
+                        cmdPay.ExecuteNonQuery();
+                    }
+
+                    // 2. Cập nhật hóa đơn sang trạng thái Cancelled chính thức
+                    var sqlInv = @"
+                        UPDATE Invoice 
+                        SET status = 'Cancelled',
+                            cancel_approved_by = @approvedBy,
+                            cancel_approved_at = GETDATE(),
+                            order_notes = ISNULL(order_notes + ' | ', '') + N'[Admin ' + @approvedBy + N' xác nhận đã hoàn tiền ' + FORMAT(@paidAmt, 'N0') + N'đ cho khách]'
+                        WHERE invoice_id = @id";
+
+                    using var cmdInv = new SqlCommand(sqlInv, conn, tx);
+                    cmdInv.Parameters.AddWithValue("@id", invoiceId);
+                    cmdInv.Parameters.AddWithValue("@approvedBy", approvedBy);
+                    cmdInv.Parameters.AddWithValue("@paidAmt", paidAmount);
+                    cmdInv.ExecuteNonQuery();
+
+                    // 3. Khấu trừ lại tổng chi tiêu total_spent của khách hàng
+                    var sqlCust = @"
+                        UPDATE Customer 
+                        SET total_spent = (SELECT ISNULL(SUM(total_amount), 0) FROM Invoice WHERE customer_id = @custId AND status IN ('Paid', 'Shipping', 'Delivered'))
+                        WHERE customer_id = @custId";
+
+                    using var cmdCust = new SqlCommand(sqlCust, conn, tx);
+                    cmdCust.Parameters.AddWithValue("@custId", customerId);
+                    cmdCust.ExecuteNonQuery();
+
+                    // 4. Gửi thông báo hoàn tiền thành công cho khách hàng
+                    var sqlNoti = @"
+                        IF EXISTS (SELECT * FROM sys.tables WHERE name = 'Warranty_Notification')
+                        BEGIN
+                            INSERT INTO Warranty_Notification (ticket_id, ticket_code, customer_id, channel, recipient, title, message_body, status, sent_at)
+                            VALUES (0, 'REFUND-' + CAST(@id AS VARCHAR), @custId, 'System', @recipient,
+                                    N'Hoàn tiền đơn hàng #' + CAST(@id AS VARCHAR) + N' thành công',
+                                    N'KittyPhone đã hoàn tất chuyển khoản hoàn tiền ' + FORMAT(@paidAmt, 'N0') + N'đ cho đơn hàng #' + CAST(@id AS VARCHAR) + N'. Đơn hàng đã chính thức được đóng.',
+                                    'Sent', GETDATE());
+                        END";
+
+                    using var cmdNoti = new SqlCommand(sqlNoti, conn, tx);
+                    cmdNoti.Parameters.AddWithValue("@id", invoiceId);
+                    cmdNoti.Parameters.AddWithValue("@custId", customerId);
+                    cmdNoti.Parameters.AddWithValue("@recipient", customerPhone);
+                    cmdNoti.Parameters.AddWithValue("@paidAmt", paidAmount);
+                    cmdNoti.ExecuteNonQuery();
+
+                    tx.Commit();
+                    return true;
+                }
+                catch
+                {
+                    tx.Rollback();
+                    throw;
+                }
             }
             catch (Exception ex)
             {
@@ -525,7 +837,7 @@ namespace BTL_PTTKYC.Data
             }
         }
 
-        // Admin xác nhận đã nhận chuyển khoản 100% -> Chuyển sang Paid (Đã thanh toán)
+        // Admin / Sales Phê Duyệt Đơn & Hoàn Tất Thanh Toán -> Ghi nhận vào bảng Payment & chuyển sang Paid
         public bool AdminConfirmFullPayment(int invoiceId, out string errorMessage)
         {
             errorMessage = string.Empty;
@@ -538,8 +850,45 @@ namespace BTL_PTTKYC.Data
                     return false;
                 }
 
-                decimal amountToAdd = order.RemainingAmount > 0 ? order.RemainingAmount : order.TotalAmount;
-                return ConfirmPayment(invoiceId, amountToAdd, "Bank Transfer", out errorMessage);
+                if (order.Status == "Cancelled")
+                {
+                    errorMessage = "Không thể thanh toán cho đơn hàng đã bị hủy.";
+                    return false;
+                }
+
+                // Chặn trùng lặp giao dịch nếu đơn hàng đã thanh toán đủ 100%
+                if (order.IsFullyPaid || order.PaidAmount >= order.TotalAmount || order.RemainingAmount <= 0)
+                {
+                    errorMessage = "Đơn hàng này đã được thanh toán đủ 100%, không thể tạo thêm giao dịch thanh toán trùng lặp.";
+                    return false;
+                }
+
+                decimal remainingAmount = order.TotalAmount - order.PaidAmount;
+                if (remainingAmount <= 0)
+                {
+                    errorMessage = "Đơn hàng không còn dư nợ cần thanh toán.";
+                    return false;
+                }
+
+                // Gọi ConfirmPayment để INSERT vào bảng Payment qua usp_AddPayment
+                // Trigger trg_Payment_AfterInsert sẽ tự động cập nhật Invoice.status = 'Paid'
+                bool success = ConfirmPayment(invoiceId, remainingAmount, "Bank Transfer", out errorMessage);
+                if (!success)
+                {
+                    return false;
+                }
+
+                // Đảm bảo chắc chắn đơn hàng chuyển sang 'Paid' trong trường hợp trigger bỏ sót
+                using (var conn = new SqlConnection(_connectionString))
+                {
+                    var sqlUpdate = "UPDATE Invoice SET status = 'Paid' WHERE invoice_id = @id AND status <> 'Paid'";
+                    using var cmdUpdate = new SqlCommand(sqlUpdate, conn);
+                    cmdUpdate.Parameters.AddWithValue("@id", invoiceId);
+                    conn.Open();
+                    cmdUpdate.ExecuteNonQuery();
+                }
+
+                return true;
             }
             catch (Exception ex)
             {
@@ -552,7 +901,7 @@ namespace BTL_PTTKYC.Data
         public bool UpdateOrderStatus(int invoiceId, string newStatus, out string errorMessage)
         {
             errorMessage = string.Empty;
-            var validStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Pending", "Paid", "Shipping", "Delivered", "Cancelled", "CancelRequested" };
+            var validStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Pending", "Confirmed", "Paid", "Shipping", "Delivered", "Cancelled", "CancelRequested", "Refund_Pending" };
             if (!validStatuses.Contains(newStatus))
             {
                 errorMessage = $"Trạng thái '{newStatus}' không hợp lệ trong quy trình xử lý đơn hàng.";
@@ -583,6 +932,19 @@ namespace BTL_PTTKYC.Data
                 {
                     errorMessage = "Không thể cập nhật trạng thái của đơn hàng đã bị hủy.";
                     return false;
+                }
+
+                // Nếu chuyển sang Paid và chưa thanh toán đủ -> Tự động tạo bản ghi Payment phần còn thiếu để trigger cộng doanh thu
+                if (newStatus.Equals("Paid", StringComparison.OrdinalIgnoreCase) && paidAmount < totalAmount)
+                {
+                    decimal remaining = totalAmount - paidAmount;
+                    if (remaining > 0)
+                    {
+                        using var payCmd = new SqlCommand("INSERT INTO Payment (invoice_id, payment_method, amount) VALUES (@id, 'Bank Transfer', @amt)", conn);
+                        payCmd.Parameters.AddWithValue("@id", invoiceId);
+                        payCmd.Parameters.AddWithValue("@amt", remaining);
+                        payCmd.ExecuteNonQuery();
+                    }
                 }
 
                 // Nếu chuyển sang Delivered và phương thức thanh toán là COD nhưng chưa thanh toán đủ -> Tự động thu nốt tiền COD
@@ -617,12 +979,123 @@ namespace BTL_PTTKYC.Data
                 cmd.Parameters.AddWithValue("@id", invoiceId);
                 cmd.ExecuteNonQuery();
 
+                // Nếu chuyển sang Delivered -> Kích hoạt Sổ bảo hành chính hãng 12 tháng tức thì
+                if (newStatus.Equals("Delivered", StringComparison.OrdinalIgnoreCase))
+                {
+                    ActivateWarrantyForDeliveredOrder(invoiceId, conn);
+                }
+
                 return true;
             }
             catch (Exception ex)
             {
                 errorMessage = ex.Message;
                 return false;
+            }
+        }
+
+        private static void ActivateWarrantyForDeliveredOrder(int invoiceId, SqlConnection conn)
+        {
+            try
+            {
+                // 1. Tìm các sản phẩm thuộc hóa đơn này chưa có bản ghi trong bảng Warranty
+                var sqlUnsynced = @"
+                    SELECT 
+                        id.invoice_detail_id,
+                        id.product_id,
+                        id.quantity,
+                        i.invoice_date,
+                        i.customer_id,
+                        c.customer_name,
+                        c.phone
+                    FROM Invoice i
+                    JOIN Invoice_Detail id ON i.invoice_id = id.invoice_id
+                    JOIN Customer c ON c.customer_id = i.customer_id
+                    LEFT JOIN Warranty w ON id.invoice_detail_id = w.invoice_detail_id
+                    WHERE i.invoice_id = @id AND w.warranty_id IS NULL";
+
+                var unactivatedItems = new List<(int detailId, int productId, int quantity, DateTime invoiceDate, int customerId, string customerName, string customerPhone)>();
+                using (var cmdUnsynced = new SqlCommand(sqlUnsynced, conn))
+                {
+                    cmdUnsynced.Parameters.AddWithValue("@id", invoiceId);
+                    using var reader = cmdUnsynced.ExecuteReader();
+                    while (reader.Read())
+                    {
+                        unactivatedItems.Add((
+                            Convert.ToInt32(reader["invoice_detail_id"]),
+                            Convert.ToInt32(reader["product_id"]),
+                            Convert.ToInt32(reader["quantity"]),
+                            Convert.ToDateTime(reader["invoice_date"]),
+                            Convert.ToInt32(reader["customer_id"]),
+                            reader["customer_name"].ToString() ?? "",
+                            reader["phone"] != DBNull.Value ? reader["phone"].ToString()! : ""
+                        ));
+                    }
+                }
+
+                foreach (var item in unactivatedItems)
+                {
+                    // Kiểm tra xem có Serial nào 'In Stock' cho sản phẩm này không
+                    int? foundSerialId = null;
+                    var sqlCheckSerial = @"
+                        SELECT TOP 1 serial_id 
+                        FROM Product_Serial 
+                        WHERE product_id = @pid AND status = 'In Stock' 
+                        ORDER BY serial_id ASC";
+                    using (var cmdSerial = new SqlCommand(sqlCheckSerial, conn))
+                    {
+                        cmdSerial.Parameters.AddWithValue("@pid", item.productId);
+                        var res = cmdSerial.ExecuteScalar();
+                        if (res != null && res != DBNull.Value)
+                        {
+                            foundSerialId = Convert.ToInt32(res);
+                        }
+                    }
+
+                    if (foundSerialId.HasValue)
+                    {
+                        using var cmdMarkSold = new SqlCommand("UPDATE Product_Serial SET status = 'Sold' WHERE serial_id = @sid", conn);
+                        cmdMarkSold.Parameters.AddWithValue("@sid", foundSerialId.Value);
+                        cmdMarkSold.ExecuteNonQuery();
+                    }
+
+                    DateTime startDate = item.invoiceDate;
+                    DateTime endDate = startDate.AddMonths(12);
+                    string status = (DateTime.Today <= endDate) ? "Active" : "Expired";
+                    string note = $"Kích hoạt bảo hành điện tử chính hãng 12 tháng KittyCare khi giao hàng thành công đơn #{invoiceId}";
+
+                    var sqlInsertWarranty = @"
+                        INSERT INTO Warranty (invoice_detail_id, serial_id, warranty_start, warranty_end, warranty_status, warranty_note)
+                        VALUES (@detailId, @serialId, @start, @end, @status, @note)";
+                    using var cmdInsert = new SqlCommand(sqlInsertWarranty, conn);
+                    cmdInsert.Parameters.AddWithValue("@detailId", item.detailId);
+                    cmdInsert.Parameters.AddWithValue("@serialId", (object?)foundSerialId ?? DBNull.Value);
+                    cmdInsert.Parameters.AddWithValue("@start", startDate);
+                    cmdInsert.Parameters.AddWithValue("@end", endDate);
+                    cmdInsert.Parameters.AddWithValue("@status", status);
+                    cmdInsert.Parameters.AddWithValue("@note", note);
+                    cmdInsert.ExecuteNonQuery();
+
+                    // Gửi thông báo bảo hành vào Warranty_Notification nếu bảng tồn tại
+                    var sqlNoti = @"
+                        IF EXISTS (SELECT * FROM sys.tables WHERE name = 'Warranty_Notification')
+                        BEGIN
+                            INSERT INTO Warranty_Notification (ticket_id, ticket_code, customer_id, channel, recipient, title, message_body, status, sent_at)
+                            VALUES (0, 'WARRANTY-INV-' + CAST(@id AS VARCHAR), @custId, 'System', @recipient,
+                                    N'Kích hoạt Sổ bảo hành đơn hàng #' + CAST(@id AS VARCHAR) + N' thành công',
+                                    N'Thiết bị của quý khách đã được kích hoạt Sổ bảo hành điện tử chính hãng 12 tháng tại KittyPhone kể từ ngày giao hàng. Quý khách có thể tra cứu và yêu cầu bảo hành tận nhà bất kỳ lúc nào.',
+                                    'Sent', GETDATE());
+                        END";
+                    using var cmdNoti = new SqlCommand(sqlNoti, conn);
+                    cmdNoti.Parameters.AddWithValue("@id", invoiceId);
+                    cmdNoti.Parameters.AddWithValue("@custId", item.customerId);
+                    cmdNoti.Parameters.AddWithValue("@recipient", item.customerPhone);
+                    cmdNoti.ExecuteNonQuery();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"ActivateWarrantyForDeliveredOrder Error for Invoice #{invoiceId}: {ex.Message}");
             }
         }
 
