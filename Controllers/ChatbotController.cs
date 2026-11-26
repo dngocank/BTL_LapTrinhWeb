@@ -181,11 +181,20 @@ namespace BTL_PTTKYC.Controllers
             sbContext.AppendLine("NHIỆM VỤ: Tư vấn thân thiện, nhiệt tình, am hiểu sâu về điện thoại. Khách quan theo nhu cầu và ngân sách của khách hàng.");
             sbContext.AppendLine("Dưới đây là thông tin THỰC TẾ trong kho hàng của KittyPhone (hãy ưu tiên dựa trên dữ liệu này để tư vấn chính xác giá và tồn kho):");
             
-            // Lọc ra các sản phẩm tiêu biểu để đưa vào context (tối đa 25 sản phẩm)
-            var sampleProducts = products.Where(p => p.IsActive).Take(25).ToList();
-            foreach (var p in sampleProducts)
+            // Lọc ra các sản phẩm tiêu biểu để đưa vào context (ưu tiên Smartphone trước + đại diện các nhóm khác, đã khử trùng lặp)
+            var activeProducts = DeduplicateCleanProducts(products.Where(p => p.IsActive));
+
+            var sampleSmartphones = activeProducts
+                .Where(p => p.CategoryId == 1)
+                .OrderByDescending(p => p.SellingPrice)
+                .Take(18);
+            var sampleTablets = activeProducts.Where(p => p.CategoryId == 2).Take(3);
+            var sampleAccessories = activeProducts.Where(p => p.CategoryId == 3).Take(5);
+            var sampleWatches = activeProducts.Where(p => p.CategoryId == 4).Take(2);
+
+            foreach (var p in sampleSmartphones.Concat(sampleTablets).Concat(sampleAccessories).Concat(sampleWatches))
             {
-                sbContext.AppendLine($"- {p.ProductName} | Hãng: {p.BrandName} | Giá: {p.SellingPrice:N0}đ | Kho: {p.Quantity} máy (Trạng thái: {p.StockStatus})");
+                sbContext.AppendLine($"- [{p.CategoryName}] {p.ProductName} | Hãng: {p.BrandName} | Giá: {p.SellingPrice:N0}đ | Kho: {p.Quantity} máy (Trạng thái: {p.StockStatus})");
             }
 
             if (promotions.Count > 0)
@@ -276,101 +285,381 @@ namespace BTL_PTTKYC.Controllers
                 return sb.ToString();
             }
 
-            // 3. Phân tích hãng
-            string? matchedBrand = null;
-            if (lower.Contains("iphone") || lower.Contains("apple") || lower.Contains("ip")) matchedBrand = "Apple";
-            else if (lower.Contains("samsung") || lower.Contains("galaxy")) matchedBrand = "Samsung";
-            else if (lower.Contains("xiaomi") || lower.Contains("redmi") || lower.Contains("poco")) matchedBrand = "Xiaomi";
-            else if (lower.Contains("oppo") || lower.Contains("reno")) matchedBrand = "OPPO";
-            else if (lower.Contains("vivo")) matchedBrand = "Vivo";
-
-            // 4. Phân tích ngân sách
-            decimal? minPrice = null;
-            decimal? maxPrice = null;
-
-            var underMatch = Regex.Match(lower, @"(dưới|<|thấp hơn|tối đa|ko quá|không quá)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|củ|m|k)?");
-            if (underMatch.Success)
+            // 2.5 Chính sách bảo hành / Trả góp / Giao hàng
+            if (Regex.IsMatch(lower, @"(bảo hành|bao hanh|đổi trả|doi tra|1 đổi 1|sửa chữa|sua chua|trả góp|tra gop)") &&
+                !Regex.IsMatch(lower, @"(mua|tư vấn|gợi ý|giá|triệu|tr\b|củ\b|k\b)"))
             {
-                if (decimal.TryParse(underMatch.Groups[2].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal val))
-                {
-                    maxPrice = val * 1000000m;
-                }
+                return "🛡️ **CHÍNH SÁCH BẢO HÀNH & HỖ TRỢ TẠI KITTYPHONE:**\n\n" +
+                       "- ✅ **Bảo hành chính hãng 12 tháng** toàn quốc.\n" +
+                       "- 🔄 **1 đổi 1 trong 30 ngày** nếu có lỗi phần cứng từ nhà sản xuất.\n" +
+                       "- 💳 **Hỗ trợ trả góp 0% lãi suất**, duyệt nhanh chỉ cần CCCD.\n" +
+                       "- 🔍 Bạn có thể tra cứu tình trạng bảo hành theo IMEI/SĐT ngay tại mục **Tracking Bảo hành** trên thanh menu!";
             }
 
-            var rangeMatch = Regex.Match(lower, @"(\d+(?:[.,]\d+)?)\s*(?:-|đến|tới)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|củ|m)");
-            if (rangeMatch.Success)
+            if (Regex.IsMatch(lower, @"(giao hàng|giao hang|ship|vận chuyển|van chuyen|địa chỉ|dia chi|hotline|liên hệ|lien he)") &&
+                !Regex.IsMatch(lower, @"(mua|tư vấn|gợi ý|điện thoại|tai nghe|ipad|watch)"))
             {
-                if (decimal.TryParse(rangeMatch.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal minVal) &&
-                    decimal.TryParse(rangeMatch.Groups[2].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal maxVal))
-                {
-                    minPrice = minVal * 1000000m;
-                    maxPrice = maxVal * 1000000m;
-                }
+                return "🚚 **THÔNG TIN GIAO HÀNG & LIÊN HỆ KITTYPHONE:**\n\n" +
+                       "- 📦 **Miễn phí giao hàng toàn quốc** cho đơn hàng đạt điều kiện, giao nhanh nội thành.\n" +
+                       "- 📞 **Hotline hỗ trợ 24/7:** `0396166509`.\n" +
+                       "- 🧾 Xuất hóa đơn VAT điện tử đầy đủ, kiểm tra hàng trước khi thanh toán.";
             }
 
-            // Lọc danh sách máy
-            var filtered = products.Where(p => p.IsActive).ToList();
-            if (!string.IsNullOrEmpty(matchedBrand))
-            {
-                filtered = filtered.Where(p => (p.BrandName ?? "").Contains(matchedBrand, StringComparison.OrdinalIgnoreCase) || p.ProductName.Contains(matchedBrand, StringComparison.OrdinalIgnoreCase)).ToList();
-            }
-            if (minPrice.HasValue)
-            {
-                filtered = filtered.Where(p => p.SellingPrice >= minPrice.Value).ToList();
-            }
-            if (maxPrice.HasValue)
-            {
-                filtered = filtered.Where(p => p.SellingPrice <= maxPrice.Value).ToList();
-            }
+            var cleanActiveProducts = DeduplicateCleanProducts(products.Where(p => p.IsActive));
 
-            // Nếu người dùng hỏi máy cụ thể (VD: iPhone 15, Galaxy S25...)
-            var exactMatched = products.Where(p => p.IsActive && lower.Contains(p.ProductName.ToLowerInvariant())).Take(3).ToList();
+            // 3. Kiểm tra người dùng hỏi máy cụ thể (VD: iPhone 15, Galaxy S25, AirPods Max...)
+            var exactMatched = cleanActiveProducts
+                .Where(p => lower.Contains(p.ProductName.ToLowerInvariant()))
+                .Take(3)
+                .ToList();
+
             if (exactMatched.Count > 0)
             {
-                var sb = new StringBuilder("📱 **THÔNG TIN DÒNG MÁY BẠN ĐANG QUAN TÂM TẠI KITTYPHONE:**\n\n");
+                var sb = new StringBuilder("📱 **THÔNG TIN SẢN PHẨM BẠN ĐANG QUAN TÂM TẠI KITTYPHONE:**\n\n");
                 foreach (var p in exactMatched)
                 {
                     sb.AppendLine($"- **{p.ProductName}**");
                     sb.AppendLine($"  💰 Giá niêm yết: **{p.SellingPrice:N0}đ**");
                     sb.AppendLine($"  📦 Tình trạng kho: **{(p.Quantity > 0 ? $"Còn hàng ({p.Quantity} máy)" : "Tạm hết hàng")}**");
-                    if (!string.IsNullOrEmpty(p.Description))
+                    if (!string.IsNullOrEmpty(p.OverviewDescription))
                     {
-                        var shortDesc = p.Description.Length > 150 ? p.Description.Substring(0, 150) + "..." : p.Description;
+                        var shortDesc = p.OverviewDescription.Length > 150 ? p.OverviewDescription.Substring(0, 150) + "..." : p.OverviewDescription;
                         sb.AppendLine($"  ⚡ {shortDesc}");
                     }
                     sb.AppendLine();
                 }
-                sb.AppendLine("🛡️ *Cam kết máy mới 100% chính hãng, bảo hành 12 tháng, 1 đổi 1 trong 30 ngày. Hỗ trợ trả góp 0% lãi suất.*");
+                sb.AppendLine("🛡️ *Cam kết sản phẩm mới 100% chính hãng, bảo hành 12 tháng, 1 đổi 1 trong 30 ngày. Hỗ trợ trả góp 0% lãi suất.*");
                 return sb.ToString();
             }
 
-            // Trả về danh sách gợi ý theo tiêu chí
-            if (filtered.Count > 0)
+            // 4. Phân tích Danh mục, Loại sản phẩm con (Sub-Type), Hãng, Ngân sách và Nhu cầu
+            int targetCategoryId = DetectTargetCategoryId(lower);
+            var (subTypeLabel, subTypeKeywords) = DetectSubType(lower, targetCategoryId);
+            string? matchedBrand = DetectBrand(lower);
+            var (minPrice, maxPrice) = ParsePriceRange(lower);
+
+            bool isCameraIntent = Regex.IsMatch(lower, @"(chụp ảnh|chup anh|chụp hình|chup hinh|camera|quay phim|quay video|sống ảo|song ao|zoom)");
+            bool isGamingIntent = Regex.IsMatch(lower, @"(chơi game|choi game|cày game|cay game|gaming|hiệu năng|hieu nang|chip|fps|liên quân|lien quan|genshin|pubg)");
+            bool isBatteryIntent = Regex.IsMatch(lower, @"(pin trâu|pin trau|pin khủng|pin khung|dung lượng pin|pin lớn|pin lon|sạc nhanh|sac nhanh)");
+            bool isBudgetIntent = Regex.IsMatch(lower, @"(giá rẻ|gia re|học sinh|hoc sinh|sinh viên|sinh vien|bình dân|binh dan|rẻ nhất|re nhat|tiết kiệm|tiet kiem)");
+
+            // Lọc theo danh mục + loại sản phẩm con (VD: hỏi "tai nghe" thì chỉ giữ tai nghe, không lẫn bàn phím/ốp lưng)
+            var baseProducts = cleanActiveProducts.Where(p => p.CategoryId == targetCategoryId).ToList();
+            if (subTypeKeywords.Length > 0)
             {
-                var topList = filtered.Take(5).ToList();
-                var sb = new StringBuilder("📱 **KITTYBOT GỢI Ý CÁC MẪU ĐIỆN THOẠI PHÙ HỢP VỚI BẠN:**\n\n");
-                foreach (var p in topList)
+                var subFiltered = baseProducts
+                    .Where(p => subTypeKeywords.Any(kw => p.ProductName.Contains(kw, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+                if (subFiltered.Count > 0)
                 {
-                    sb.AppendLine($"- **{p.ProductName}** – **{p.SellingPrice:N0}đ** (Tồn kho: {p.Quantity} máy)");
-                    if (!string.IsNullOrEmpty(p.Description))
-                    {
-                        var lines = p.Description.Split('\n').Select(l => l.Trim()).Where(l => !string.IsNullOrEmpty(l)).Take(2);
-                        foreach (var l in lines)
-                        {
-                            sb.AppendLine($"  → {l}");
-                        }
-                    }
+                    baseProducts = subFiltered;
                 }
-                sb.AppendLine("\n🎯 Bạn đang ưng ý mẫu nào nhất trong số này, hoặc cần mình so sánh cụ thể không ạ?");
+            }
+
+            var filtered = baseProducts.AsEnumerable();
+            if (!string.IsNullOrEmpty(matchedBrand))
+            {
+                filtered = filtered.Where(p =>
+                    (p.BrandName ?? string.Empty).Contains(matchedBrand, StringComparison.OrdinalIgnoreCase) ||
+                    p.ProductName.Contains(matchedBrand, StringComparison.OrdinalIgnoreCase));
+            }
+            if (minPrice.HasValue)
+            {
+                filtered = filtered.Where(p => p.SellingPrice >= minPrice.Value);
+            }
+            if (maxPrice.HasValue)
+            {
+                filtered = filtered.Where(p => p.SellingPrice <= maxPrice.Value);
+            }
+
+            var filteredList = filtered.ToList();
+
+            // 5. Nếu có sản phẩm khớp điều kiện -> chấm điểm theo nhu cầu và sắp xếp
+            if (filteredList.Count > 0)
+            {
+                var ranked = RankProductsByIntent(filteredList, lower, isCameraIntent, isGamingIntent, isBatteryIntent, isBudgetIntent)
+                    .Take(5)
+                    .ToList();
+
+                return FormatRecommendationReply(ranked, subTypeLabel, isCameraIntent, isGamingIntent, isBatteryIntent, isBudgetIntent, minPrice, maxPrice);
+            }
+
+            // 6. Nếu lọc theo ngân sách/hãng bị rỗng -> giữ nguyên loại sản phẩm đang hỏi (subType/category) và gợi ý các mẫu giá gần nhất
+            if ((minPrice.HasValue || maxPrice.HasValue || !string.IsNullOrEmpty(matchedBrand)) && baseProducts.Count > 0)
+            {
+                var fallbackPool = baseProducts.AsEnumerable();
+                if (!string.IsNullOrEmpty(matchedBrand))
+                {
+                    var brandPool = fallbackPool.Where(p => (p.BrandName ?? string.Empty).Contains(matchedBrand, StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (brandPool.Count > 0) fallbackPool = brandPool;
+                }
+
+                decimal targetAnchor = maxPrice ?? minPrice ?? 0m;
+                var nearest = targetAnchor > 0
+                    ? fallbackPool.OrderBy(p => Math.Abs(p.SellingPrice - targetAnchor)).Take(4).ToList()
+                    : fallbackPool.OrderBy(p => p.SellingPrice).Take(4).ToList();
+
+                var sb = new StringBuilder();
+                sb.AppendLine($"Hiện tại kho KittyPhone chưa có mẫu **{subTypeLabel}** nào đúng sát mức bạn tìm, nhưng bạn có thể tham khảo các mẫu **{subTypeLabel} giá gần nhất** sau:\n");
+                AppendProductItems(sb, nearest);
+                sb.AppendLine("\n🎯 Bạn muốn mình điều chỉnh tầm giá hoặc xem thêm mẫu khác không ạ?");
                 return sb.ToString();
             }
 
-            // Trường hợp chung chung
+            // 7. Trường hợp chung chung
             return "Dạ KittyBot đã ghi nhận câu hỏi của bạn! Để KittyBot tư vấn chính xác nhất, bạn có thể cho mình biết thêm:\n" +
-                   "1. **Ngân sách dự kiến** (VD: dưới 10 triệu, 15-20 triệu...)?\n" +
-                   "2. **Thương hiệu yêu thích** (Apple iPhone, Samsung, Xiaomi, OPPO...)?\n" +
-                   "3. **Nhu cầu chính** (Cày game nặng, chụp ảnh đẹp sống ảo, pin trâu dùng cả ngày, làm việc...)?\n\n" +
-                   "KittyBot sẽ tra cứu kho hàng và đề xuất chiếc máy ưng ý nhất cho bạn ngay nhé! 🛒✨";
+                   "1. **Loại sản phẩm & Ngân sách** (VD: điện thoại dưới 10 triệu, tai nghe tầm 1 triệu, iPad...)?\n" +
+                   "2. **Thương hiệu yêu thích** (Apple, Samsung, Xiaomi, OPPO, Baseus...)?\n" +
+                   "3. **Nhu cầu chính** (Cày game, chụp ảnh đẹp, pin trâu, chống ồn...)?\n\n" +
+                   "KittyBot sẽ tra cứu kho hàng và đề xuất sản phẩm ưng ý nhất cho bạn ngay nhé! 🛒✨";
+        }
+
+        private static List<ProductViewModel> DeduplicateCleanProducts(IEnumerable<ProductViewModel> source)
+        {
+            return source
+                .GroupBy(p => NormalizeKey(p.ProductName))
+                .Select(g => g.OrderBy(p => IsLikelyMojibake(p.ProductName) ? 1 : 0).ThenBy(p => p.ProductId).First())
+                .ToList();
+        }
+
+        private static bool IsLikelyMojibake(string text)
+        {
+            return text.Contains("Ă") || text.Contains("á»") || text.Contains("Ä") || text.Contains("Ã");
+        }
+
+        private static string NormalizeKey(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            var normalized = text.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(normalized.Length);
+            foreach (var ch in normalized)
+            {
+                var cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
+                if (cat != System.Globalization.UnicodeCategory.NonSpacingMark)
+                {
+                    // Giữ chữ cái & số để gom nhóm cả bản ghi bị lỗi font
+                    if (char.IsLetterOrDigit(ch))
+                        sb.Append(ch == 'đ' ? 'd' : ch);
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static int DetectTargetCategoryId(string lower)
+        {
+            if (Regex.IsMatch(lower, @"(ốp|op lung|cáp|củ sạc|dây sạc|sạc nhanh|adapter|tai nghe|airpod|phụ kiện|phu kien|chuột|bàn phím|ban phim|bút cảm ứng|pencil)"))
+                return 3; // Accessory
+            if (Regex.IsMatch(lower, @"(ipad|tablet|máy tính bảng|may tinh bang)"))
+                return 2; // Tablet
+            if (Regex.IsMatch(lower, @"(watch|đồng hồ|dong ho|smartwatch)"))
+                return 4; // Smartwatch
+            return 1; // Smartphone (default)
+        }
+
+        private static (string label, string[] keywords) DetectSubType(string lower, int categoryId)
+        {
+            if (categoryId == 3)
+            {
+                if (Regex.IsMatch(lower, @"(tai nghe|airpod|earphone|headphone)"))
+                    return ("Tai nghe", ["tai nghe", "airpods"]);
+                if (Regex.IsMatch(lower, @"(ốp|op lung|case)"))
+                    return ("Ốp lưng", ["ốp lưng"]);
+                if (Regex.IsMatch(lower, @"(cáp|củ sạc|dây sạc|sạc|adapter)"))
+                    return ("Cáp & Củ sạc", ["cáp sạc", "củ sạc"]);
+                if (Regex.IsMatch(lower, @"(bàn phím|ban phim|keyboard)"))
+                    return ("Bàn phím", ["bàn phím", "keyboard"]);
+                if (Regex.IsMatch(lower, @"(bút|pencil)"))
+                    return ("Bút cảm ứng", ["bút", "pencil"]);
+                return ("Phụ kiện", []);
+            }
+
+            if (categoryId == 2)
+            {
+                if (lower.Contains("ipad")) return ("iPad", ["ipad"]);
+                return ("Máy tính bảng", []);
+            }
+
+            if (categoryId == 4)
+            {
+                if (lower.Contains("apple watch")) return ("Apple Watch", ["apple watch"]);
+                return ("Đồng hồ thông minh", []);
+            }
+
+            return ("Điện thoại", []);
+        }
+
+        private static string? DetectBrand(string lower)
+        {
+            if (lower.Contains("iphone") || lower.Contains("ipad") || lower.Contains("airpod") || lower.Contains("apple") || Regex.IsMatch(lower, @"\bip\b")) return "Apple";
+            if (lower.Contains("samsung") || lower.Contains("galaxy")) return "Samsung";
+            if (lower.Contains("xiaomi") || lower.Contains("redmi") || lower.Contains("poco")) return "Xiaomi";
+            if (lower.Contains("oppo") || lower.Contains("reno")) return "OPPO";
+            if (lower.Contains("vivo")) return "Vivo";
+            if (lower.Contains("baseus")) return "Baseus";
+            if (lower.Contains("havit")) return "Havit";
+            return null;
+        }
+
+        private static (decimal? minPrice, decimal? maxPrice) ParsePriceRange(string lower)
+        {
+            static decimal UnitMultiplier(string unit) =>
+                unit is "k" or "nghin" or "nghìn" or "ngàn" ? 1_000m : 1_000_000m;
+
+            var rangeMatch = Regex.Match(lower, @"(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|m|k|nghìn|nghin|ngàn)?\s*(?:-|đến|tới)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|m|k|nghìn|nghin|ngàn)\b");
+            if (rangeMatch.Success &&
+                decimal.TryParse(rangeMatch.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal minVal) &&
+                decimal.TryParse(rangeMatch.Groups[3].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal maxVal))
+            {
+                string unit2 = rangeMatch.Groups[4].Value;
+                string unit1 = string.IsNullOrEmpty(rangeMatch.Groups[2].Value) ? unit2 : rangeMatch.Groups[2].Value;
+                decimal p1 = minVal * UnitMultiplier(unit1);
+                decimal p2 = maxVal * UnitMultiplier(unit2);
+                return (Math.Min(p1, p2), Math.Max(p1, p2));
+            }
+
+            var underMatch = Regex.Match(lower, @"(dưới|duoi|<|thấp hơn|tối đa|ko quá|không quá|kinh phí|kinh phi|ngân sách|ngan sach|tài chính|tai chinh)\s*(?:tầm|tam|khoảng|khoang)?\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|m|k|nghìn|nghin|ngàn)\b");
+            if (underMatch.Success &&
+                decimal.TryParse(underMatch.Groups[2].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal underVal))
+            {
+                return (null, underVal * UnitMultiplier(underMatch.Groups[3].Value));
+            }
+
+            var overMatch = Regex.Match(lower, @"(trên|tren|>|từ|tu|cao hơn)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|m|k|nghìn|nghin|ngàn)\b");
+            if (overMatch.Success &&
+                decimal.TryParse(overMatch.Groups[2].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal overVal))
+            {
+                return (overVal * UnitMultiplier(overMatch.Groups[3].Value), null);
+            }
+
+            var aroundMatch = Regex.Match(lower, @"(tầm|tam|khoảng|khoang|cỡ|co|quanh)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|m|k|nghìn|nghin|ngàn)\b");
+            if (aroundMatch.Success &&
+                decimal.TryParse(aroundMatch.Groups[2].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal aroundVal))
+            {
+                decimal center = aroundVal * UnitMultiplier(aroundMatch.Groups[3].Value);
+                return (Math.Max(0m, center * 0.8m), center * 1.2m);
+            }
+
+            // Ngân sách đơn lẻ đứng riêng (VD: "có 10tr", "máy 15 triệu", "tai nghe 500k") -> hiểu là tối đa mức đó
+            var singleBudgetMatch = Regex.Match(lower, @"(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|củ|m|k|nghìn|nghin|ngàn)\b");
+            if (singleBudgetMatch.Success &&
+                decimal.TryParse(singleBudgetMatch.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal singleVal))
+            {
+                return (null, singleVal * UnitMultiplier(singleBudgetMatch.Groups[2].Value));
+            }
+
+            return (null, null);
+        }
+
+        private static IEnumerable<ProductViewModel> RankProductsByIntent(
+            List<ProductViewModel> items,
+            string lowerQuery,
+            bool isCamera,
+            bool isGaming,
+            bool isBattery,
+            bool isBudget)
+        {
+            if (isBudget && !isCamera && !isGaming)
+            {
+                return items.OrderBy(p => p.SellingPrice);
+            }
+
+            return items
+                .OrderByDescending(p => ScoreProduct(p, lowerQuery, isCamera, isGaming, isBattery))
+                .ThenByDescending(p => p.SellingPrice);
+        }
+
+        private static int ScoreProduct(ProductViewModel p, string lowerQuery, bool isCamera, bool isGaming, bool isBattery)
+        {
+            int score = p.Quantity > 0 ? 10 : 0;
+            string nameLower = p.ProductName.ToLowerInvariant();
+            string text = $"{nameLower} {(p.Description ?? string.Empty).ToLowerInvariant()}";
+
+            string[] specificKeywords =
+            [
+                "ốp lưng", "cáp sạc", "củ sạc", "tai nghe", "bàn phím", "bút",
+                "chống ồn", "anc", "bluetooth", "không dây", "chụp tai",
+                "16 pro max", "15 pro max", "s25 ultra", "pro max", "ultra"
+            ];
+            foreach (var kw in specificKeywords)
+            {
+                if (lowerQuery.Contains(kw) && text.Contains(kw))
+                    score += 40;
+            }
+
+            if (isCamera)
+            {
+                if (p.ProductName.Contains("Pro Max", StringComparison.OrdinalIgnoreCase) || p.ProductName.Contains("Ultra", StringComparison.OrdinalIgnoreCase)) score += 30;
+                else if (p.ProductName.Contains("Pro", StringComparison.OrdinalIgnoreCase)) score += 20;
+                if (text.Contains("camera") || text.Contains("ois") || text.Contains("tele") || text.Contains("zoom")) score += 15;
+            }
+
+            if (isGaming)
+            {
+                if (text.Contains("snapdragon") || text.Contains("dimensity") || text.Contains("a18") || text.Contains("a17") || text.Contains("a20")) score += 25;
+                if (text.Contains("120hz") || text.Contains("gaming") || p.ProductName.Contains("Pro", StringComparison.OrdinalIgnoreCase) || p.ProductName.Contains("Ultra", StringComparison.OrdinalIgnoreCase)) score += 15;
+            }
+
+            if (isBattery)
+            {
+                if (text.Contains("5000") || text.Contains("5500") || text.Contains("6000") || text.Contains("mah")) score += 25;
+                if (text.Contains("sạc nhanh") || p.ProductName.Contains("Plus", StringComparison.OrdinalIgnoreCase) || p.ProductName.Contains("Pro Max", StringComparison.OrdinalIgnoreCase)) score += 15;
+            }
+
+            return score;
+        }
+
+        private static string FormatRecommendationReply(
+            List<ProductViewModel> topList,
+            string subTypeLabel,
+            bool isCamera,
+            bool isGaming,
+            bool isBattery,
+            bool isBudget,
+            decimal? minPrice,
+            decimal? maxPrice)
+        {
+            var sb = new StringBuilder();
+            string label = subTypeLabel.ToUpperInvariant();
+
+            if (isCamera)
+                sb.AppendLine($"📸 **TOP {label} CHỤP ẢNH & QUAY PHIM ĐẸP TẠI KITTYPHONE:**\n");
+            else if (isGaming)
+                sb.AppendLine($"🎮 **GỢI Ý {label} CHƠI GAME MƯỢT PHÙ HỢP VỚI BẠN:**\n");
+            else if (isBattery)
+                sb.AppendLine($"🔋 **TOP {label} PIN TRÂU, SẠC NHANH TẠI KITTYPHONE:**\n");
+            else if (isBudget)
+                sb.AppendLine($"💰 **CÁC MẪU {label} GIÁ TỐT, ĐÁNG MUA NHẤT:**\n");
+            else
+                sb.AppendLine($"📱 **KITTYBOT GỢI Ý CÁC MẪU {label} PHÙ HỢP VỚI BẠN:**\n");
+
+            if (minPrice.HasValue && maxPrice.HasValue)
+                sb.AppendLine($"*(Đã lọc trong tầm giá **{FormatPriceBadge(minPrice.Value)} – {FormatPriceBadge(maxPrice.Value)}**)*\n");
+            else if (maxPrice.HasValue)
+                sb.AppendLine($"*(Đã lọc tầm giá **dưới {FormatPriceBadge(maxPrice.Value)}**)*\n");
+            else if (minPrice.HasValue)
+                sb.AppendLine($"*(Đã lọc tầm giá **từ {FormatPriceBadge(minPrice.Value)}**)*\n");
+
+            AppendProductItems(sb, topList);
+            sb.AppendLine("\n🎯 Bạn đang ưng ý mẫu nào nhất trong số này, hoặc cần mình so sánh cụ thể không ạ?");
+            return sb.ToString();
+        }
+
+        private static string FormatPriceBadge(decimal amount) =>
+            amount >= 1_000_000m ? $"{amount / 1_000_000m:0.##} triệu" : $"{amount / 1_000m:0}k";
+
+        private static void AppendProductItems(StringBuilder sb, List<ProductViewModel> items)
+        {
+            foreach (var p in items)
+            {
+                sb.AppendLine($"- **{p.ProductName}** – **{p.SellingPrice:N0}đ** (Tồn kho: {p.Quantity} máy)");
+                if (!string.IsNullOrEmpty(p.OverviewDescription))
+                {
+                    var shortOverview = p.OverviewDescription.Length > 140
+                        ? p.OverviewDescription.Substring(0, 140).Trim() + "..."
+                        : p.OverviewDescription;
+                    sb.AppendLine($"  → {shortOverview}");
+                }
+            }
         }
     }
 }
