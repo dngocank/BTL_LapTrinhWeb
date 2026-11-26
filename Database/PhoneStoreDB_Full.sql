@@ -219,7 +219,7 @@ CREATE TABLE Invoice (
     CONSTRAINT FK_Invoice_Customer  FOREIGN KEY (customer_id)  REFERENCES Customer(customer_id),
     CONSTRAINT FK_Invoice_Employee  FOREIGN KEY (employee_id)  REFERENCES Employee(employee_id),
     CONSTRAINT FK_Invoice_Promotion FOREIGN KEY (promotion_id) REFERENCES Promotion(promotion_id),
-    CONSTRAINT CK_Invoice_Status CHECK (status IN ('Pending', 'Paid', 'Shipping', 'Delivered', 'Cancelled', 'CancelRequested'))
+    CONSTRAINT CK_Invoice_Status CHECK (status IN ('Pending', 'Confirmed', 'Shipping', 'Delivered', 'Paid', 'Cancelled', 'CancelRequested', 'Refund_Pending'))
 );
 
 -- 15. Chi tiết hóa đơn bán hàng
@@ -246,8 +246,8 @@ CREATE TABLE Payment (
     amount          DECIMAL(18,2)     NOT NULL,
     CONSTRAINT PK_Payment PRIMARY KEY (payment_id),
     CONSTRAINT FK_Payment_Invoice FOREIGN KEY (invoice_id) REFERENCES Invoice(invoice_id),
-    CONSTRAINT CK_Payment_Method CHECK (payment_method IN ('Cash', 'Bank Transfer', 'Momo', 'Credit Card')),
-    CONSTRAINT CK_Payment_Amount CHECK (amount > 0)
+    CONSTRAINT CK_Payment_Method CHECK (payment_method IN ('Cash', 'Bank Transfer', 'Momo', 'Credit Card', 'Refund')),
+    CONSTRAINT CK_Payment_Amount CHECK (amount <> 0)
 );
 
 -- 17. Bảo hành sản phẩm
@@ -841,7 +841,7 @@ BEGIN
           SELECT customer_id FROM deleted) a ON a.customer_id = c.customer_id
     CROSS APPLY (SELECT ISNULL(SUM(i.total_amount), 0) AS spent
                  FROM Invoice i
-                 WHERE i.customer_id = c.customer_id AND i.status = 'Paid') s
+                 WHERE i.customer_id = c.customer_id AND i.status IN ('Paid', 'Shipping', 'Delivered')) s
     CROSS APPLY (SELECT TOP 1 mr.rank_id
                  FROM MembershipRank mr
                  WHERE mr.min_spent <= s.spent
@@ -874,15 +874,15 @@ BEGIN
           FROM Invoice_Detail d
           JOIN inserted i  ON i.invoice_id = d.invoice_id
           JOIN deleted old ON old.invoice_id = i.invoice_id
-          WHERE i.status = 'Cancelled' AND old.status <> 'Cancelled'
+          WHERE i.status IN ('Cancelled', 'Refund_Pending') AND old.status NOT IN ('Cancelled', 'Refund_Pending')
           GROUP BY d.product_id) x ON p.product_id = x.product_id;
 
     INSERT INTO Stock_Movement (product_id, movement_type, quantity_change, reference_id, note)
-    SELECT d.product_id, 'CANCEL_SALE', d.quantity, d.invoice_id, N'Invoice cancelled'
+    SELECT d.product_id, 'CANCEL_SALE', d.quantity, d.invoice_id, N'Invoice cancelled / refund pending'
     FROM Invoice_Detail d
     JOIN inserted i  ON i.invoice_id = d.invoice_id
     JOIN deleted old ON old.invoice_id = i.invoice_id
-    WHERE i.status = 'Cancelled' AND old.status <> 'Cancelled';
+    WHERE i.status IN ('Cancelled', 'Refund_Pending') AND old.status NOT IN ('Cancelled', 'Refund_Pending');
 END;
 GO
 
@@ -896,7 +896,7 @@ BEGIN
 
     IF EXISTS (SELECT 1 FROM inserted p
                JOIN Invoice inv ON inv.invoice_id = p.invoice_id
-               WHERE inv.status = 'Cancelled')
+               WHERE inv.status = 'Cancelled' AND p.amount > 0)
     BEGIN
         ROLLBACK TRANSACTION;
         THROW 50005, 'Cannot add a payment to a cancelled invoice.', 1;
@@ -905,8 +905,8 @@ BEGIN
     UPDATE inv
     SET inv.status = 'Paid'
     FROM Invoice inv
-    WHERE inv.invoice_id IN (SELECT invoice_id FROM inserted)
-      AND inv.status = 'Pending'
+    WHERE inv.invoice_id IN (SELECT invoice_id FROM inserted WHERE amount > 0)
+      AND inv.status IN ('Pending', 'Confirmed')
       AND inv.total_amount > 0
       AND (SELECT SUM(p.amount) FROM Payment p WHERE p.invoice_id = inv.invoice_id) >= inv.total_amount;
 END;
@@ -1240,8 +1240,11 @@ BEGIN
         IF EXISTS (SELECT 1 FROM Invoice WHERE invoice_id = @invoice_id AND status = 'Cancelled')
             THROW 50005, 'Cannot add a payment to a cancelled invoice.', 1;
 
-        IF @amount <= 0
-            THROW 50022, 'Payment amount must be greater than 0.', 1;
+        IF @amount = 0
+            THROW 50022, 'Payment amount must not be 0.', 1;
+
+        IF @amount < 0 AND @payment_method <> 'Refund'
+            THROW 50023, 'Negative amount is only permitted for Refund transactions.', 1;
 
         BEGIN TRANSACTION;
         INSERT INTO Payment (invoice_id, payment_method, amount)

@@ -12,6 +12,17 @@
         <h4 class="fw-bold mb-0">Chi Tiết Hóa Đơn #@Model.InvoiceId</h4>
     </div>
     <div class="d-flex gap-2 flex-wrap">
+            @if (Model.Status == "Refund_Pending" && User.IsInRole("Admin"))
+            {
+                <form asp-controller="Admin" asp-action="ConfirmRefund" method="post" class="d-inline">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="invoiceId" value="@Model.InvoiceId" />
+                    <button type="submit" class="btn btn-danger fw-bold shadow-sm" onclick="return confirm('Xác nhận bạn đã hoàn trả @Model.PaidAmount.ToString("N0")đ cho khách hàng? Trạng thái đơn sẽ chuyển sang Đã Hủy và tự động trừ doanh thu.');">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Xác Nhận Đã Hoàn Tiền (@Model.PaidAmount.ToString("N0")đ)
+                    </button>
+                </form>
+            }
+
             @if (Model.Status == "Pending")
             {
                 <form asp-action="AdminConfirmFullPayment" method="post" class="d-inline">
@@ -47,7 +58,7 @@
                 </form>
             }
 
-            @if (Model.Status != "Cancelled")
+            @if (Model.Status != "Cancelled" && Model.Status != "Refund_Pending")
             {
                 @if (Model.IsFullyPaid || Model.RemainingAmount <= 0)
                 {
@@ -150,7 +161,49 @@
     </div>
 </div>
 
-@if (Model.Status == "CancelRequested")
+@if (Model.Status == "Refund_Pending")
+{
+    <div class="alert alert-danger border border-danger shadow-sm mb-4">
+        <div class="d-flex align-items-start gap-3">
+            <i class="bi bi-arrow-repeat fs-2 text-danger flex-shrink-0"></i>
+            <div class="flex-grow-1">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <h5 class="fw-bold text-danger mb-0">
+                        <i class="bi bi-exclamation-octagon-fill me-1"></i>ĐƠN HÀNG CHỜ HOÀN TIỀN (REFUND PENDING)
+                    </h5>
+                    <span class="badge bg-danger fs-6 px-3 py-2">Số tiền cần hoàn trả: @Model.PaidAmount.ToString("N0")đ</span>
+                </div>
+                <div class="small text-muted mb-2">
+                    <i class="bi bi-info-circle-fill text-primary me-1"></i>Đơn hàng đã được duyệt hủy và tồn kho sản phẩm đã được tự động hoàn lại cho hệ thống. Khách hàng đã thanh toán/cọc số tiền <strong>@Model.PaidAmount.ToString("N0")đ</strong>.
+                </div>
+                <div class="p-2 bg-white rounded border small text-dark fw-semibold mb-3">
+                    <i class="bi bi-chat-left-quote me-1 text-danger"></i>Lý do hủy đơn chi tiết: "@(Model.CancelReason ?? "Không có lý do")"
+                    @if (!string.IsNullOrEmpty(Model.CancelApprovedBy))
+                    {
+                        <span class="text-muted fw-normal ms-2">(Duyệt hủy bởi: <strong>@Model.CancelApprovedBy</strong> @(Model.CancelApprovedAt.HasValue ? $"lúc {Model.CancelApprovedAt.Value:dd/MM/yyyy HH:mm}" : ""))</span>
+                    }
+                </div>
+                @if (User.IsInRole("Admin"))
+                {
+                    <form asp-controller="Admin" asp-action="ConfirmRefund" method="post" class="d-inline">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="invoiceId" value="@Model.InvoiceId" />
+                        <button type="submit" class="btn btn-danger fw-bold px-4 py-2 shadow-sm" onclick="return confirm('Xác nhận bạn đã chuyển khoản / hoàn trả @Model.PaidAmount.ToString("N0")đ cho khách hàng? Hệ thống sẽ ghi nhận giao dịch âm (-@Model.PaidAmount.ToString("N0")đ) vào Payment, tự động trừ doanh thu Dashboard và chuyển trạng thái đơn sang Cancelled.');">
+                            <i class="bi bi-check-circle-fill me-1"></i>Xác Nhận Đã Hoàn Tiền Cho Khách (@Model.PaidAmount.ToString("N0")đ)
+                        </button>
+                    </form>
+                }
+                else
+                {
+                    <div class="alert alert-warning small mb-0 py-2">
+                        <i class="bi bi-shield-lock me-1"></i>Vui lòng thông báo Quản trị viên (Admin) đối soát sao kê ngân hàng và bấm nút xác nhận hoàn tiền sau khi đã chuyển khoản trả khách.
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+else if (Model.Status == "CancelRequested")
 {
     <div class="alert alert-warning border border-warning shadow-sm mb-4">
         <div class="d-flex align-items-start gap-3">
@@ -319,6 +372,10 @@ else if (Model.Status == "Cancelled")
                 else if (Model.Status == "CancelRequested")
                 {
                     <span class="badge bg-warning text-dark fs-6"><i class="bi bi-clock-history me-1"></i>Chờ Admin duyệt yêu cầu hủy</span>
+                }
+                else if (Model.Status == "Refund_Pending")
+                {
+                    <span class="badge bg-danger fs-6"><i class="bi bi-arrow-repeat me-1"></i>Chờ hoàn tiền (Refund Pending)</span>
                 }
                 else
                 {

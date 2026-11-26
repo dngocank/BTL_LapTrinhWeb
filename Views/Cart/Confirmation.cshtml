@@ -45,6 +45,13 @@
                     <span class="text-warning-emphasis fw-bold">Chờ duyệt hủy</span>
                 </div>
             }
+            else if (Model.Invoice.Status == "Refund_Pending")
+            {
+                <div class="cps-step-item active">
+                    <span class="cps-step-num bg-danger text-white border-danger"><i class="bi bi-arrow-repeat"></i></span>
+                    <span class="text-danger fw-bold">Chờ hoàn tiền</span>
+                </div>
+            }
             else
             {
                 <div class="cps-step-item active">
@@ -55,7 +62,24 @@
         </div>
     </div>
 
-    <div class="cps-cart-container">
+    <div class="cps-cart-container" id="orderConfirmationContainer" data-invoice-id="@Model.Invoice.InvoiceId" data-current-status="@Model.Invoice.Status">
+        <input type="hidden" id="confirmationInvoiceId" value="@Model.Invoice.InvoiceId" />
+        <input type="hidden" id="confirmationCurrentStatus" value="@Model.Invoice.Status" />
+        @if (TempData["SuccessMessage"] != null)
+        {
+            <div class="alert alert-success alert-dismissible fade show rounded-3 shadow-sm mb-3" role="alert">
+                <i class="bi bi-check-circle-fill me-2"></i>@TempData["SuccessMessage"]
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        }
+        @if (TempData["ErrorMessage"] != null)
+        {
+            <div class="alert alert-danger alert-dismissible fade show rounded-3 shadow-sm mb-3" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>@TempData["ErrorMessage"]
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        }
+
         <!-- Main Confirmation Card -->
         <div class="bg-white rounded-3 border p-4 p-md-5 text-center shadow-sm mb-4">
             @if (Model.Invoice.Status == "Cancelled")
@@ -81,6 +105,19 @@
                 <h3 class="fw-bold mb-2 text-warning">YÊU CẦU HỦY ĐƠN ĐANG ĐƯỢC XỬ LÝ</h3>
                 <p class="text-muted mb-4">
                     Đơn hàng <strong class="fs-5 text-warning">#@Model.Invoice.InvoiceId</strong> của quý khách <strong>@Model.Invoice.CustomerName</strong> đang chờ Quản trị viên (Admin) phê duyệt hủy.
+                </p>
+            }
+            else if (Model.Invoice.Status == "Refund_Pending")
+            {
+                <div class="mb-3">
+                    <div class="d-inline-flex p-3 rounded-circle" style="background: #fee2e2;">
+                        <i class="bi bi-arrow-repeat text-danger" style="font-size: 3rem;"></i>
+                    </div>
+                </div>
+                <h3 class="fw-bold mb-2 text-danger">ĐƠN HÀNG ĐÃ HỦY - ĐANG CHỜ HOÀN TIỀN</h3>
+                <p class="text-muted mb-4">
+                    Đơn hàng <strong class="fs-5 text-danger">#@Model.Invoice.InvoiceId</strong> của quý khách <strong>@Model.Invoice.CustomerName</strong> đã được duyệt hủy trên hệ thống KittyPhone.<br />
+                    Bộ phận Kế toán / Quản trị viên đang thực hiện thủ tục hoàn trả <strong class="text-danger fs-5">@Model.Invoice.PaidAmount.ToString("N0")đ</strong> vào tài khoản của quý khách.
                 </p>
             }
             else if (Model.Invoice.Status == "Shipping")
@@ -196,6 +233,26 @@
                     <div class="small text-secondary mt-2 pt-2 border-top border-warning-subtle">
                         <i class="bi bi-pause-circle-fill me-1 text-warning-emphasis"></i>
                         Yêu cầu hủy đã được chuyển tới Ban Quản Trị (Admin) để kiểm tra đối soát kho và dòng tiền. Trong thời gian này, vui lòng tạm dừng mọi thao tác thanh toán cho đơn hàng.
+                    </div>
+                </div>
+            }
+            else if (Model.Invoice.Status == "Refund_Pending")
+            {
+                <div class="alert text-start my-4 p-4 rounded-3 border border-danger-subtle bg-danger-subtle text-dark shadow-sm">
+                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2 text-danger fw-bold fs-6">
+                            <i class="bi bi-arrow-repeat fs-5"></i>
+                            <span>TRẠNG THÁI: ĐANG XỬ LÝ HOÀN TIỀN</span>
+                        </div>
+                        <span class="badge bg-danger fs-6 px-3 py-2">Số tiền hoàn: @Model.Invoice.PaidAmount.ToString("N0")đ</span>
+                    </div>
+                    <div class="mb-2">
+                        <span class="text-muted">Lý do hủy:</span>
+                        <strong class="text-dark">@(string.IsNullOrEmpty(Model.Invoice.CancelReason) ? "Đang chờ đối soát dữ liệu" : Model.Invoice.CancelReason)</strong>
+                    </div>
+                    <div class="small text-secondary mt-2 pt-2 border-top border-danger-subtle">
+                        <i class="bi bi-shield-check me-1 text-danger"></i>
+                        Đơn hàng đã được duyệt hủy và toàn bộ tồn kho đã được hoàn lại an toàn. Quý khách <strong>không cần thực hiện thanh toán thêm</strong>. KittyPhone sẽ chuyển khoản hoàn trả <strong>@Model.Invoice.PaidAmount.ToString("N0")đ</strong> về tài khoản của bạn trong thời gian sớm nhất.
                     </div>
                 </div>
             }
@@ -414,6 +471,14 @@
                 <a asp-controller="Customer" asp-action="Orders" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
                     <i class="bi bi-receipt-cutoff me-1"></i>Xem danh sách đơn hàng
                 </a>
+                @if (Model.Invoice.Status == "Pending" || Model.Invoice.Status == "Confirmed")
+                {
+                    <button type="button" class="btn btn-outline-danger rounded-pill px-4 fw-bold btn-open-cancel-modal" 
+                            data-invoice-id="@Model.Invoice.InvoiceId" 
+                            data-paid-amount="@Model.Invoice.PaidAmount">
+                        <i class="bi bi-x-circle me-1"></i>Hủy đơn hàng
+                    </button>
+                }
                 @if (Model.Invoice.Status != "Cancelled")
                 {
                     <a asp-controller="Customer" asp-action="InvoicePdf" asp-route-id="@Model.Invoice.InvoiceId" target="_blank" class="btn btn-danger rounded-pill px-4 fw-bold shadow-sm">
@@ -433,6 +498,69 @@
                     <i class="bi bi-telephone-fill me-1"></i>Hotline hỗ trợ: 0396166509
                 </a>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Khách Hàng Hủy Đơn Hàng -->
+<div class="modal fade" id="modalCustomerCancelOrder" tabindex="-1" aria-labelledby="modalCustomerCancelOrderLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <form asp-controller="Customer" asp-action="CancelOrder" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="invoiceId" id="cancelModalInvoiceId" value="@Model.Invoice.InvoiceId" />
+                <input type="hidden" name="returnUrl" value="/Cart/Confirmation/@Model.Invoice.InvoiceId" />
+
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold" id="modalCustomerCancelOrderLabel">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i>Hủy Đơn Hàng #<span id="cancelModalInvoiceIdText">@Model.Invoice.InvoiceId</span>
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+
+                <div class="modal-body p-4 text-start">
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small text-dark">Vui lòng chọn lý do hủy đơn <span class="text-danger">*</span></label>
+                        <select class="form-select" name="cancelReason" id="cboCancelReasonPreset" required>
+                            <option value="Tôi muốn thay đổi địa chỉ nhận hàng / số điện thoại">Tôi muốn thay đổi địa chỉ nhận hàng / số điện thoại</option>
+                            <option value="Tôi muốn thay đổi sản phẩm / đổi màu / đổi dung lượng">Tôi muốn thay đổi sản phẩm / đổi màu / đổi dung lượng</option>
+                            <option value="Tôi tìm thấy nơi khác giá tốt hơn">Tôi tìm thấy nơi khác giá tốt hơn</option>
+                            <option value="Thời gian giao hàng lâu hơn dự kiến">Thời gian giao hàng lâu hơn dự kiến</option>
+                            <option value="Tôi đổi ý, không có nhu cầu mua nữa">Tôi đổi ý, không có nhu cầu mua nữa</option>
+                            <option value="Khác">Lý do khác (Nhập chi tiết bên dưới)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small text-dark">Lý do chi tiết / Góp ý cho KittyPhone (Tùy chọn):</label>
+                        <textarea class="form-control" name="customReason" id="txtCancelCustomReason" rows="3" placeholder="Nhập thêm chi tiết lý do bạn muốn hủy đơn để KittyPhone phục vụ tốt hơn..."></textarea>
+                    </div>
+
+                    <!-- Khối thông tin hoàn tiền: tự động hiển thị nếu đơn đã có cọc/thanh toán -->
+                    <div class="alert alert-warning py-2 px-3 small rounded-3" id="cancelModalRefundBox" style="@(Model.Invoice.PaidAmount > 0 ? "" : "display: none;")">
+                        <div class="fw-bold mb-1 text-warning-emphasis">
+                            <i class="bi bi-info-circle-fill me-1"></i>Đơn hàng đã ghi nhận thanh toán: <span id="cancelModalPaidAmountText" class="text-danger fw-bold">@Model.Invoice.PaidAmount.ToString("N0")đ</span>
+                        </div>
+                        <p class="mb-2" style="font-size: 12px;">Đơn hàng sẽ chuyển sang trạng thái <strong>Chờ duyệt hủy</strong> để bộ phận kế toán liên hệ hoàn tiền theo quy định.</p>
+                        <label class="form-label fw-bold text-dark" style="font-size: 12px;">Thông tin tài khoản nhận hoàn tiền (Ngân hàng, STK, Tên chủ thẻ):</label>
+                        <input type="text" class="form-control form-control-sm" name="refundBankInfo" id="txtCancelRefundBankInfo" placeholder="Ví dụ: Vietcombank - 0123456789 - NGUYEN VAN A" />
+                    </div>
+
+                    <div class="text-muted small">
+                        <i class="bi bi-shield-check text-success me-1"></i>Sau khi hủy, số lượng sản phẩm sẽ được tự động hoàn trả kho và hủy bỏ các ưu đãi liên quan.
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>
+                    <button type="submit" class="btn btn-danger rounded-pill px-4 fw-bold shadow-sm">
+                        <i class="bi bi-check2-circle me-1"></i>Xác Nhận Hủy Đơn
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
         </div>
     </div>
 </div>

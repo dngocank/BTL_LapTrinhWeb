@@ -5,13 +5,14 @@ namespace BTL_PTTKYC.Models
         // 1. Quản lý Đơn hàng
         public int PendingOrders { get; set; }           // Chờ Sale phê duyệt (status = 'Pending')
         public int CancelRequestedOrders { get; set; }   // Chờ Admin duyệt hủy (status = 'CancelRequested')
+        public int RefundPendingOrders { get; set; }     // Chờ Admin hoàn tiền (status = 'Refund_Pending')
         public int PaidOrders { get; set; }              // Đã thanh toán (status = 'Paid')
         public int ShippingOrders { get; set; }          // Đang giao hàng (status = 'Shipping')
         public int DeliveredOrders { get; set; }         // Đã giao hàng (status = 'Delivered')
         public int TotalOrders { get; set; }             // Tổng số đơn
         
-        // Tổng số đơn cần xử lý/duyệt (Admin = Pending + CancelRequested; Sales = Pending)
-        public int OrdersNeedingAction => PendingOrders + CancelRequestedOrders;
+        // Tổng số đơn cần xử lý/duyệt (Admin = Pending + CancelRequested + RefundPending; Sales = Pending)
+        public int OrdersNeedingAction => PendingOrders + CancelRequestedOrders + RefundPendingOrders;
 
         // 2. Nghiệp vụ nội bộ khác
         public int LowStockCount { get; set; }           // Tồn kho cảnh báo (<= 5)
