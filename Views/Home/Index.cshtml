@@ -5,6 +5,7 @@
     var categories = ViewBag.Categories as List<(int id, string name)> ?? new();
     var promotions = ViewBag.Promotions as List<BTL_PTTKYC.Models.PromotionModel> ?? new();
     int? currentBrandId = ViewBag.CurrentBrandId as int?;
+    string? currentBrand = ViewBag.CurrentBrand as string;
     int? currentCategoryId = ViewBag.CurrentCategoryId as int?;
     string? currentKeyword = ViewBag.CurrentKeyword as string;
     string? currentSeries = ViewBag.CurrentSeries as string;
@@ -138,6 +139,7 @@
 
     bool isFilterActive = currentCategoryId != null || 
                           currentBrandId != null || 
+                          !string.IsNullOrEmpty(currentBrand) ||
                           !string.IsNullOrEmpty(currentSeries) || 
                           !string.IsNullOrEmpty(currentKeyword) || 
                           (!string.IsNullOrEmpty(currentPriceRange) && currentPriceRange != "all");
@@ -148,11 +150,66 @@
     else if (currentCategoryId == 4) categoryTitle = "Đồng hồ thông minh & Smartwatch";
     else if (currentCategoryId == 3) categoryTitle = "Tai nghe & Phụ kiện cao cấp";
     else if (!string.IsNullOrEmpty(currentKeyword)) categoryTitle = $"Kết quả tìm kiếm: \"{currentKeyword}\"";
+    else if (!string.IsNullOrEmpty(currentBrand))
+    {
+        string displayBrand = currentBrand == "Baseus,Havit" ? "Phụ kiện Baseus / Havit" : currentBrand;
+        categoryTitle = $"Sản phẩm {displayBrand}";
+    }
     else if (currentBrandId != null)
     {
         var b = brands.FirstOrDefault(x => x.id == currentBrandId);
         categoryTitle = $"Sản phẩm {b.name ?? "thương hiệu"}";
     }
+
+    var activeFilterLabels = new List<string>();
+    if (currentCategoryId == 1) activeFilterLabels.Add("Danh mục: Điện thoại");
+    else if (currentCategoryId == 2) activeFilterLabels.Add("Danh mục: Máy tính bảng");
+    else if (currentCategoryId == 3) activeFilterLabels.Add("Danh mục: Tai nghe & Phụ kiện");
+    else if (currentCategoryId == 4) activeFilterLabels.Add("Danh mục: Đồng hồ thông minh");
+
+    if (!string.IsNullOrEmpty(currentBrand))
+    {
+        string displayBrand = currentBrand == "Baseus,Havit" ? "Phụ kiện (Baseus / Havit)" : currentBrand;
+        activeFilterLabels.Add($"Hãng {displayBrand}");
+    }
+    else if (currentBrandId != null)
+    {
+        var b = brands.FirstOrDefault(x => x.id == currentBrandId);
+        if (!string.IsNullOrEmpty(b.name)) activeFilterLabels.Add($"Hãng {b.name}");
+    }
+
+    if (!string.IsNullOrEmpty(currentSeries))
+    {
+        activeFilterLabels.Add($"Dòng máy: {currentSeries}");
+    }
+
+    if (!string.IsNullOrEmpty(currentPriceRange) && currentPriceRange != "all")
+    {
+        string priceLabel = currentPriceRange switch
+        {
+            "lt5" => "Dưới 5 triệu",
+            "5to10" => "5 - 10 triệu",
+            "lt10" => "Dưới 10 triệu",
+            "10to20" => "10 - 20 triệu",
+            "gt20" => "Trên 20 triệu",
+            _ => currentPriceRange
+        };
+        activeFilterLabels.Add($"Mức giá: {priceLabel}");
+    }
+
+    if (!string.IsNullOrEmpty(currentKeyword))
+    {
+        activeFilterLabels.Add($"Từ khóa: \"{currentKeyword}\"");
+    }
+
+    var brandFilterOptions = new List<(string Label, string Value, int? BrandIdMatch, string IconClass)>
+    {
+        ("Apple", "Apple", 1, "bi-apple text-dark"),
+        ("Samsung", "Samsung", 2, "bi-stars text-primary"),
+        ("Xiaomi", "Xiaomi", 3, "bi-lightning-charge-fill text-warning"),
+        ("OPPO", "OPPO", 4, "bi-phone-flip text-success"),
+        ("Phụ kiện", "Baseus,Havit", null, "bi-headphones text-info")
+    };
 }
 
 <div class="container py-3">
@@ -208,49 +265,49 @@
         <div class="cps-sidebar-menu d-none d-lg-block">
             <ul class="cps-sidebar-list list-unstyled mb-0">
                 <li>
-                    <a asp-action="Index" asp-route-categoryId="1" class="cps-sidebar-link @(currentCategoryId == 1 ? "active" : "")">
+                    <a asp-action="Index" asp-route-categoryId="1" asp-fragment="featured-products" class="cps-sidebar-link @(currentCategoryId == 1 ? "active" : "")">
                         <i class="bi bi-phone text-danger"></i>
                         <span>Điện thoại</span>
                         <i class="bi bi-chevron-right ms-auto"></i>
                     </a>
                 </li>
                 <li>
-                    <a asp-action="Index" asp-route-categoryId="2" class="cps-sidebar-link @(currentCategoryId == 2 ? "active" : "")">
+                    <a asp-action="Index" asp-route-categoryId="2" asp-fragment="featured-products" class="cps-sidebar-link @(currentCategoryId == 2 ? "active" : "")">
                         <i class="bi bi-tablet text-primary"></i>
                         <span>Máy tính bảng</span>
                         <i class="bi bi-chevron-right ms-auto"></i>
                     </a>
                 </li>
                 <li>
-                    <a asp-action="Index" asp-route-categoryId="4" class="cps-sidebar-link @(currentCategoryId == 4 ? "active" : "")">
+                    <a asp-action="Index" asp-route-categoryId="4" asp-fragment="featured-products" class="cps-sidebar-link @(currentCategoryId == 4 ? "active" : "")">
                         <i class="bi bi-smartwatch text-warning"></i>
-                        <span>Đồng hồ, Camera</span>
+                        <span>Đồng hồ thông minh</span>
                         <i class="bi bi-chevron-right ms-auto"></i>
                     </a>
                 </li>
                 <li>
-                    <a asp-action="Index" asp-route-categoryId="3" class="cps-sidebar-link @(currentCategoryId == 3 ? "active" : "")">
+                    <a asp-action="Index" asp-route-categoryId="3" asp-fragment="featured-products" class="cps-sidebar-link @(currentCategoryId == 3 ? "active" : "")">
                         <i class="bi bi-headphones text-info"></i>
                         <span>Tai nghe, Loa</span>
                         <i class="bi bi-chevron-right ms-auto"></i>
                     </a>
                 </li>
                 <li>
-                    <a asp-action="Index" asp-route-categoryId="3" class="cps-sidebar-link @(currentCategoryId == 3 ? "active" : "")">
+                    <a asp-action="Index" asp-route-categoryId="3" asp-fragment="featured-products" class="cps-sidebar-link @(currentCategoryId == 3 ? "active" : "")">
                         <i class="bi bi-plug text-success"></i>
                         <span>Phụ kiện chính hãng</span>
                         <i class="bi bi-chevron-right ms-auto"></i>
                     </a>
                 </li>
                 <li>
-                    <a asp-action="Index" asp-route-series="iPhone 18" class="cps-sidebar-link">
+                    <a asp-action="Index" asp-route-series="iPhone 18" asp-fragment="featured-products" class="cps-sidebar-link">
                         <i class="bi bi-apple text-dark"></i>
                         <span>Apple Authorized</span>
                         <i class="bi bi-chevron-right ms-auto"></i>
                     </a>
                 </li>
                 <li>
-                    <a asp-action="Index" asp-route-brandId="2" class="cps-sidebar-link">
+                    <a asp-action="Index" asp-route-brandId="2" asp-fragment="featured-products" class="cps-sidebar-link">
                         <i class="bi bi-stars text-primary"></i>
                         <span>Samsung Galaxy AI</span>
                         <i class="bi bi-chevron-right ms-auto"></i>
@@ -911,7 +968,8 @@
     <!-- ========================================================
          3. SECTION "DANH MỤC THIẾT BỊ CÔNG NGHỆ CHÍNH HÃNG"
          ======================================================== -->
-    <div id="productCatalog" class="pt-2">
+    <div id="featured-products" class="pt-2">
+        <span id="productCatalog"></span>
         <!-- Section Header -->
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
             <div>
@@ -925,57 +983,44 @@
             </span>
         </div>
 
-        <!-- 5 Category Filter Tabs -->
-        <div class="cps-category-tabs mb-3">
-            <a asp-action="Index" 
-               asp-route-sort="@currentSort" 
-               class="cps-tab-btn @(currentCategoryId == null && string.IsNullOrEmpty(currentSeries) && string.IsNullOrEmpty(currentKeyword) ? "active" : "")">
-                <i class="bi bi-grid-fill"></i> Tất cả
-            </a>
-            <a asp-action="Index" 
-               asp-route-categoryId="1" 
-               asp-route-sort="@currentSort" 
-               class="cps-tab-btn @(currentCategoryId == 1 ? "active" : "")">
-                <i class="bi bi-phone"></i> Điện thoại
-            </a>
-            <a asp-action="Index" 
-               asp-route-categoryId="2" 
-               asp-route-sort="@currentSort" 
-               class="cps-tab-btn @(currentCategoryId == 2 ? "active" : "")">
-                <i class="bi bi-tablet"></i> Máy tính bảng
-            </a>
-            <a asp-action="Index" 
-               asp-route-categoryId="4" 
-               asp-route-sort="@currentSort" 
-               class="cps-tab-btn @(currentCategoryId == 4 ? "active" : "")">
-                <i class="bi bi-smartwatch"></i> Đồng hồ thông minh
-            </a>
-            <a asp-action="Index" 
-               asp-route-categoryId="3" 
-               asp-route-sort="@currentSort" 
-               class="cps-tab-btn @(currentCategoryId == 3 ? "active" : "")">
-                <i class="bi bi-headphones"></i> Tai nghe & Phụ kiện
-            </a>
-        </div>
+        @if (activeFilterLabels.Any())
+        {
+            <!-- Thanh trạng thái bộ lọc hiện hành -->
+            <div class="cps-active-filter-bar mb-3">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="cps-active-filter-prefix">
+                        <i class="bi bi-funnel-fill text-danger me-1"></i>Đang hiển thị:
+                    </span>
+                    <span class="cps-active-filter-summary">@string.Join(" | ", activeFilterLabels)</span>
+                </div>
+                <a asp-action="Index" asp-fragment="featured-products" class="cps-clear-filter-btn">
+                    <i class="bi bi-x-circle me-1"></i>Xóa bộ lọc
+                </a>
+            </div>
+        }
 
-        <!-- Quick Series Filter Pills (Biến thể riêng biệt theo danh mục) -->
+        <!-- Brand Filter Pills (Thương hiệu) -->
         <div class="cps-series-filter-scroll mb-3">
             <a asp-action="Index" 
                asp-route-categoryId="@currentCategoryId" 
                asp-route-priceRange="@currentPriceRange" 
                asp-route-sort="@currentSort" 
-               class="cps-series-pill @(string.IsNullOrEmpty(currentSeries) && string.IsNullOrEmpty(currentKeyword) ? "active" : "")">
-                @currentFilterConfig.AllLabel
+               asp-fragment="featured-products"
+               class="cps-series-pill @(string.IsNullOrEmpty(currentBrand) && currentBrandId == null ? "active" : "")">
+                <i class="bi bi-grid-fill me-1"></i>Tất cả hãng
             </a>
-            @foreach (var sub in currentFilterConfig.Items)
+            @foreach (var bOpt in brandFilterOptions)
             {
+                bool isBrandActive = string.Equals(currentBrand, bOpt.Value, StringComparison.OrdinalIgnoreCase)
+                                     || (bOpt.BrandIdMatch.HasValue && currentBrandId == bOpt.BrandIdMatch.Value);
                 <a asp-action="Index" 
-                   asp-route-series="@sub.Query" 
+                   asp-route-brand="@bOpt.Value" 
                    asp-route-categoryId="@currentCategoryId" 
                    asp-route-priceRange="@currentPriceRange" 
                    asp-route-sort="@currentSort" 
-                   class="cps-series-pill @(currentSeries == sub.Query ? "active" : "")">
-                    @sub.Label
+                   asp-fragment="featured-products"
+                   class="cps-series-pill @(isBrandActive ? "active" : "")">
+                    <i class="bi @bOpt.IconClass me-1"></i>@bOpt.Label
                 </a>
             }
         </div>
@@ -988,23 +1033,43 @@
                 <a asp-action="Index" 
                    asp-route-series="@currentSeries" 
                    asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
                    asp-route-sort="@currentSort" 
+                   asp-fragment="featured-products"
                    class="cps-filter-chip @(string.IsNullOrEmpty(currentPriceRange) ? "active" : "")">
                     Tất cả
                 </a>
                 <a asp-action="Index" 
-                   asp-route-priceRange="lt10" 
+                   asp-route-priceRange="lt5" 
                    asp-route-series="@currentSeries" 
                    asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
                    asp-route-sort="@currentSort" 
-                   class="cps-filter-chip @(currentPriceRange == "lt10" ? "active" : "")">
-                    Dưới 10 triệu
+                   asp-fragment="featured-products"
+                   class="cps-filter-chip @(currentPriceRange == "lt5" ? "active" : "")">
+                    Dưới 5 triệu
+                </a>
+                <a asp-action="Index" 
+                   asp-route-priceRange="5to10" 
+                   asp-route-series="@currentSeries" 
+                   asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
+                   asp-route-sort="@currentSort" 
+                   asp-fragment="featured-products"
+                   class="cps-filter-chip @(currentPriceRange == "5to10" ? "active" : "")">
+                    5 - 10 triệu
                 </a>
                 <a asp-action="Index" 
                    asp-route-priceRange="10to20" 
                    asp-route-series="@currentSeries" 
                    asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
                    asp-route-sort="@currentSort" 
+                   asp-fragment="featured-products"
                    class="cps-filter-chip @(currentPriceRange == "10to20" ? "active" : "")">
                     10 - 20 triệu
                 </a>
@@ -1012,7 +1077,10 @@
                    asp-route-priceRange="gt20" 
                    asp-route-series="@currentSeries" 
                    asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
                    asp-route-sort="@currentSort" 
+                   asp-fragment="featured-products"
                    class="cps-filter-chip @(currentPriceRange == "gt20" ? "active" : "")">
                     Trên 20 triệu
                 </a>
@@ -1025,7 +1093,10 @@
                    asp-route-sort="hot" 
                    asp-route-series="@currentSeries" 
                    asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
                    asp-route-priceRange="@currentPriceRange" 
+                   asp-fragment="featured-products"
                    class="cps-sort-chip @(currentSort == "hot" ? "active" : "")">
                     Nổi bật
                 </a>
@@ -1033,7 +1104,10 @@
                    asp-route-sort="discount" 
                    asp-route-series="@currentSeries" 
                    asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
                    asp-route-priceRange="@currentPriceRange" 
+                   asp-fragment="featured-products"
                    class="cps-sort-chip @(currentSort == "discount" ? "active" : "")">
                     % Giảm nhiều
                 </a>
@@ -1041,7 +1115,10 @@
                    asp-route-sort="asc" 
                    asp-route-series="@currentSeries" 
                    asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
                    asp-route-priceRange="@currentPriceRange" 
+                   asp-fragment="featured-products"
                    class="cps-sort-chip @(currentSort == "asc" ? "active" : "")">
                     Giá thấp - cao
                 </a>
@@ -1049,7 +1126,10 @@
                    asp-route-sort="desc" 
                    asp-route-series="@currentSeries" 
                    asp-route-categoryId="@currentCategoryId" 
+                   asp-route-brandId="@currentBrandId"
+                   asp-route-brand="@currentBrand"
                    asp-route-priceRange="@currentPriceRange" 
+                   asp-fragment="featured-products"
                    class="cps-sort-chip @(currentSort == "desc" ? "active" : "")">
                     Giá cao - thấp
                 </a>

@@ -12,7 +12,7 @@ namespace BTL_PTTKYC.Data
             _connectionString = configuration.GetConnectionString("DefaultConnection")!;
         }
 
-        public List<ProductViewModel> GetAllProducts(string? keyword = null, int? brandId = null, int? categoryId = null, bool includeInactive = false, string? series = null, string? priceRange = null, string? sort = null)
+        public List<ProductViewModel> GetAllProducts(string? keyword = null, int? brandId = null, int? categoryId = null, bool includeInactive = false, string? series = null, string? priceRange = null, string? sort = null, string? brand = null)
         {
             var list = new List<ProductViewModel>();
 
@@ -34,10 +34,17 @@ namespace BTL_PTTKYC.Data
                     WHERE (@includeInactive = 1 OR p.is_active = 1)
                       AND (@keyword IS NULL OR p.product_name LIKE '%' + @keyword + '%')
                       AND (@brandId IS NULL OR p.brand_id = @brandId)
+                      AND (
+                           @brand IS NULL
+                           OR b.brand_name = @brand
+                           OR (@brand = 'Baseus,Havit' AND b.brand_name IN ('Baseus', 'Havit'))
+                      )
                       AND (@categoryId IS NULL OR p.category_id = @categoryId)
                       AND (@series IS NULL OR p.product_name LIKE '%' + @series + '%')
                       AND (
                            @priceRange IS NULL 
+                           OR (@priceRange = 'lt5' AND p.selling_price < 5000000)
+                           OR (@priceRange = '5to10' AND p.selling_price >= 5000000 AND p.selling_price <= 10000000)
                            OR (@priceRange = 'lt10' AND p.selling_price < 10000000)
                            OR (@priceRange = '10to20' AND p.selling_price >= 10000000 AND p.selling_price <= 20000000)
                            OR (@priceRange = 'gt20' AND p.selling_price > 20000000)
@@ -66,11 +73,12 @@ namespace BTL_PTTKYC.Data
                 using (var cmd = new SqlCommand(sql, conn))
                 {
                     cmd.Parameters.AddWithValue("@includeInactive", includeInactive ? 1 : 0);
-                    cmd.Parameters.AddWithValue("@keyword", (object?)keyword ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@keyword", string.IsNullOrWhiteSpace(keyword) ? DBNull.Value : keyword.Trim());
                     cmd.Parameters.AddWithValue("@brandId", (object?)brandId ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@brand", string.IsNullOrWhiteSpace(brand) ? DBNull.Value : brand.Trim());
                     cmd.Parameters.AddWithValue("@categoryId", (object?)categoryId ?? DBNull.Value);
-                    cmd.Parameters.AddWithValue("@series", (object?)series ?? DBNull.Value);
-                    cmd.Parameters.AddWithValue("@priceRange", (object?)priceRange ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@series", string.IsNullOrWhiteSpace(series) ? DBNull.Value : series.Trim());
+                    cmd.Parameters.AddWithValue("@priceRange", (string.IsNullOrWhiteSpace(priceRange) || priceRange == "all") ? DBNull.Value : priceRange.Trim());
 
                     conn.Open();
                     using (var reader = cmd.ExecuteReader())

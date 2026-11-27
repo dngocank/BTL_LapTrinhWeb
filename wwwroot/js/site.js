@@ -461,6 +461,9 @@ document.addEventListener("DOMContentLoaded", function () {
     // 2b. Khởi tạo nút Tư Vấn KittyBot AI trên Banner
     initKittyBotTriggers();
 
+    // 2c. Khởi tạo điều hướng Mega Menu, Modal Thu cũ & Smooth Scroll tới #featured-products
+    initNavigationAndSmoothScroll();
+
     // 3. Khởi tạo Countdown Timers
     initStageCountdown();
     initFlashSaleTimer();
@@ -1247,6 +1250,174 @@ function initCustomerCancelOrderModal() {
         }
     });
 }
+
+/* ========================================================
+   MEGA MENU, TRADE-IN TRIGGER & SMOOTH SCROLL #FEATURED-PRODUCTS
+   ======================================================== */
+function initNavigationAndSmoothScroll() {
+    // 1. Mega Menu Grid: Tương tác chọn tổ hợp Hãng + Mức giá
+    const megaMenu = document.getElementById('cpsMegaMenu');
+    if (megaMenu) {
+        let selectedBrand = '';
+        let selectedBrandLabel = '';
+        let selectedPrice = '';
+        let selectedPriceLabel = '';
+
+        const brandBtns = megaMenu.querySelectorAll('[data-mega-brand]');
+        const priceBtns = megaMenu.querySelectorAll('[data-mega-price]');
+        const summaryEl = document.getElementById('megaFilterSummary');
+        const resetBtn = document.getElementById('btnMegaReset');
+        const applyBtn = document.getElementById('btnMegaApply');
+
+        function renderMegaSummary() {
+            if (!summaryEl) return;
+            const parts = [];
+            if (selectedBrandLabel) parts.push(selectedBrandLabel);
+            if (selectedPriceLabel) parts.push(selectedPriceLabel);
+
+            if (parts.length === 0) {
+                summaryEl.innerHTML = '<i class="bi bi-sliders2 text-danger me-1"></i><span>Chọn Hãng và/hoặc Mức giá để lọc nhanh</span>';
+            } else {
+                summaryEl.innerHTML = '<i class="bi bi-check-circle-fill text-success me-1"></i><span>Đã chọn: <strong>' + parts.join(' &bull; ') + '</strong></span>';
+            }
+        }
+
+        // Đồng bộ trạng thái active ban đầu từ URL query nếu có
+        const initParams = new URLSearchParams(window.location.search);
+        const urlBrand = initParams.get('brand');
+        const urlPrice = initParams.get('priceRange');
+
+        if (urlBrand) {
+            brandBtns.forEach(function (btn) {
+                if ((btn.getAttribute('data-mega-brand') || '').toLowerCase() === urlBrand.toLowerCase()) {
+                    btn.classList.add('active');
+                    selectedBrand = btn.getAttribute('data-mega-brand') || '';
+                    selectedBrandLabel = btn.getAttribute('data-mega-label') || selectedBrand;
+                }
+            });
+        }
+        if (urlPrice) {
+            priceBtns.forEach(function (btn) {
+                if ((btn.getAttribute('data-mega-price') || '').toLowerCase() === urlPrice.toLowerCase()) {
+                    btn.classList.add('active');
+                    selectedPrice = btn.getAttribute('data-mega-price') || '';
+                    selectedPriceLabel = btn.getAttribute('data-mega-label') || selectedPrice;
+                }
+            });
+        }
+        renderMegaSummary();
+
+        brandBtns.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const val = btn.getAttribute('data-mega-brand') || '';
+                const label = btn.getAttribute('data-mega-label') || val;
+                if (selectedBrand === val) {
+                    selectedBrand = '';
+                    selectedBrandLabel = '';
+                    btn.classList.remove('active');
+                } else {
+                    brandBtns.forEach(function (b) { b.classList.remove('active'); });
+                    selectedBrand = val;
+                    selectedBrandLabel = label;
+                    btn.classList.add('active');
+                }
+                renderMegaSummary();
+            });
+        });
+
+        priceBtns.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const val = btn.getAttribute('data-mega-price') || '';
+                const label = btn.getAttribute('data-mega-label') || val;
+                if (selectedPrice === val) {
+                    selectedPrice = '';
+                    selectedPriceLabel = '';
+                    btn.classList.remove('active');
+                } else {
+                    priceBtns.forEach(function (b) { b.classList.remove('active'); });
+                    selectedPrice = val;
+                    selectedPriceLabel = label;
+                    btn.classList.add('active');
+                }
+                renderMegaSummary();
+            });
+        });
+
+        if (resetBtn) {
+            resetBtn.addEventListener('click', function () {
+                selectedBrand = '';
+                selectedBrandLabel = '';
+                selectedPrice = '';
+                selectedPriceLabel = '';
+                brandBtns.forEach(function (b) { b.classList.remove('active'); });
+                priceBtns.forEach(function (b) { b.classList.remove('active'); });
+                renderMegaSummary();
+            });
+        }
+
+        if (applyBtn) {
+            applyBtn.addEventListener('click', function () {
+                const query = new URLSearchParams();
+                if (selectedBrand) query.set('brand', selectedBrand);
+                if (selectedPrice) query.set('priceRange', selectedPrice);
+                const qs = query.toString();
+                window.location.href = (qs ? '/?' + qs : '/') + '#featured-products';
+            });
+        }
+    }
+
+    // 2. Xử lý nút Thu cũ đổi mới trên Mega Menu (mở modal ngay nếu đang ở trang chủ)
+    document.addEventListener('click', function (e) {
+        const trigger = e.target.closest('.js-mega-tradein');
+        if (!trigger) return;
+
+        const modalEl = document.getElementById('modalTradeIn');
+        if (modalEl && window.bootstrap && bootstrap.Modal) {
+            e.preventDefault();
+            const dropdownToggle = trigger.closest('.cps-mega-dropdown')?.querySelector('[data-bs-toggle="dropdown"]');
+            if (dropdownToggle) {
+                const dd = bootstrap.Dropdown.getInstance(dropdownToggle);
+                if (dd) dd.hide();
+            }
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            modal.show();
+        }
+    });
+
+    // 3. Mở modal Thu cũ đổi mới nếu được chuyển hướng từ trang khác với ?openTradeIn=1
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('openTradeIn') === '1') {
+        const modalEl = document.getElementById('modalTradeIn');
+        if (modalEl && window.bootstrap && bootstrap.Modal) {
+            setTimeout(function () {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }, 250);
+        }
+    }
+
+    // 4. Cuộn mượt xuống khu vực #featured-products khi có hash hoặc bộ lọc đang kích hoạt
+    const featuredSection = document.getElementById('featured-products');
+    if (featuredSection) {
+        const hasFilterParam = params.has('categoryId') ||
+                               params.has('brand') ||
+                               params.has('brandId') ||
+                               params.has('priceRange') ||
+                               params.has('series') ||
+                               params.has('keyword');
+
+        if (window.location.hash === '#featured-products' || hasFilterParam) {
+            setTimeout(function () {
+                const headerOffset = 82;
+                const elementTop = featuredSection.getBoundingClientRect().top + window.pageYOffset;
+                window.scrollTo({
+                    top: Math.max(0, elementTop - headerOffset),
+                    behavior: 'smooth'
+                });
+            }, 120);
+        }
+    }
+}
+
 
 
 

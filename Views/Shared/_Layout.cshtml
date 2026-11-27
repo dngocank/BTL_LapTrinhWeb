@@ -103,21 +103,110 @@
                 }
                 else
                 {
-                    <!-- Category Button (Dropdown) -->
-                    <div class="dropdown d-none d-lg-block">
-                        <button class="cps-btn-pill dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                    <!-- Category Button (Mega Menu Lưới 3 Cột Tích Hợp Đa Điều Kiện) -->
+                    <div class="dropdown d-none d-lg-block cps-mega-dropdown">
+                        <button class="cps-btn-pill dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
                             <i class="bi bi-grid-fill"></i>
                             <span>Danh mục</span>
                         </button>
-                        <ul class="dropdown-menu shadow-lg border-0 rounded-3 py-2 cps-category-dropdown">
-                            <li><a class="dropdown-item py-2 fw-semibold" asp-controller="Home" asp-action="Index" asp-route-categoryId="1"><i class="bi bi-phone me-2 text-danger"></i>Điện thoại</a></li>
-                            <li><a class="dropdown-item py-2 fw-semibold" asp-controller="Home" asp-action="Index" asp-route-categoryId="2"><i class="bi bi-tablet me-2 text-primary"></i>Máy tính bảng</a></li>
-                            <li><a class="dropdown-item py-2 fw-semibold" asp-controller="Home" asp-action="Index" asp-route-categoryId="4"><i class="bi bi-smartwatch me-2 text-warning"></i>Đồng hồ, Smartwatch</a></li>
-                            <li><a class="dropdown-item py-2 fw-semibold" asp-controller="Home" asp-action="Index" asp-route-categoryId="3"><i class="bi bi-headphones me-2 text-info"></i>Tai nghe, Loa</a></li>
-                            <li><a class="dropdown-item py-2 fw-semibold" asp-controller="Home" asp-action="Index" asp-route-categoryId="3"><i class="bi bi-plug me-2 text-success"></i>Phụ kiện chính hãng</a></li>
-                            <li><hr class="dropdown-divider"></li>
-                            <li><a class="dropdown-item py-2 fw-semibold text-danger" href="javascript:void(0)" data-bs-toggle="modal" data-bs-target="#modalTradeIn"><i class="bi bi-arrow-repeat me-2"></i>Thu cũ đổi mới trợ giá 2.5Tr</a></li>
-                        </ul>
+                        <div class="dropdown-menu shadow-lg border-0 rounded-4 p-0 cps-mega-menu" id="cpsMegaMenu">
+                            <div class="cps-mega-grid">
+                                <!-- Cột 1: Thương hiệu (Interactive Multi-Filter Cells) -->
+                                <div class="cps-mega-col">
+                                    <div class="cps-mega-col-title">
+                                        <i class="bi bi-award-fill text-danger me-1"></i>Thương hiệu
+                                    </div>
+                                    <div class="cps-mega-cell-grid">
+                                        <button type="button" class="cps-mega-cell" data-mega-brand="Apple" data-mega-label="Apple">
+                                            <i class="bi bi-apple text-dark"></i>
+                                            <span class="cps-mega-cell-text">Apple</span>
+                                            <span class="cps-mega-badge">VN/A</span>
+                                        </button>
+                                        <button type="button" class="cps-mega-cell" data-mega-brand="Samsung" data-mega-label="Samsung">
+                                            <i class="bi bi-stars text-primary"></i>
+                                            <span class="cps-mega-cell-text">Samsung</span>
+                                            <span class="cps-mega-badge">AI</span>
+                                        </button>
+                                        <button type="button" class="cps-mega-cell" data-mega-brand="Xiaomi" data-mega-label="Xiaomi">
+                                            <i class="bi bi-lightning-charge-fill text-warning"></i>
+                                            <span class="cps-mega-cell-text">Xiaomi</span>
+                                        </button>
+                                        <button type="button" class="cps-mega-cell" data-mega-brand="OPPO" data-mega-label="OPPO">
+                                            <i class="bi bi-phone-flip text-success"></i>
+                                            <span class="cps-mega-cell-text">OPPO</span>
+                                        </button>
+                                        <button type="button" class="cps-mega-cell cps-mega-cell-full" data-mega-brand="Baseus,Havit" data-mega-label="Phụ kiện Baseus/Havit">
+                                            <i class="bi bi-headphones text-info"></i>
+                                            <span class="cps-mega-cell-text">Phụ kiện Baseus / Havit</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Cột 2: Phân khúc giá (Interactive Multi-Filter Cells) -->
+                                <div class="cps-mega-col">
+                                    <div class="cps-mega-col-title">
+                                        <i class="bi bi-cash-stack text-success me-1"></i>Phân khúc giá
+                                    </div>
+                                    <div class="cps-mega-cell-grid cps-mega-cell-grid-single">
+                                        <button type="button" class="cps-mega-cell" data-mega-price="lt5" data-mega-label="Dưới 5 triệu">
+                                            <i class="bi bi-tag text-secondary"></i>
+                                            <span class="cps-mega-cell-text">Dưới 5 triệu</span>
+                                        </button>
+                                        <button type="button" class="cps-mega-cell" data-mega-price="5to10" data-mega-label="Từ 5 - 10 triệu">
+                                            <i class="bi bi-tag-fill text-info"></i>
+                                            <span class="cps-mega-cell-text">Từ 5 - 10 triệu</span>
+                                        </button>
+                                        <button type="button" class="cps-mega-cell" data-mega-price="10to20" data-mega-label="Từ 10 - 20 triệu">
+                                            <i class="bi bi-tags-fill text-primary"></i>
+                                            <span class="cps-mega-cell-text">Từ 10 - 20 triệu</span>
+                                        </button>
+                                        <button type="button" class="cps-mega-cell" data-mega-price="gt20" data-mega-label="Trên 20 triệu">
+                                            <i class="bi bi-gem text-danger"></i>
+                                            <span class="cps-mega-cell-text">Trên 20 triệu</span>
+                                            <span class="cps-mega-badge cps-mega-badge-hot">Flagship</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Cột 3: Dịch vụ & Tiện ích (Direct Navigation) -->
+                                <div class="cps-mega-col cps-mega-col-service">
+                                    <div class="cps-mega-col-title">
+                                        <i class="bi bi-shield-check text-primary me-1"></i>Dịch vụ &amp; Tiện ích
+                                    </div>
+                                    <div class="cps-mega-cell-grid cps-mega-cell-grid-single">
+                                        <a class="cps-mega-cell cps-mega-highlight js-mega-tradein" href="/?openTradeIn=1">
+                                            <i class="bi bi-arrow-repeat text-danger"></i>
+                                            <span class="cps-mega-cell-text">Thu cũ đổi mới</span>
+                                            <span class="cps-mega-badge cps-mega-badge-hot">+2.5Tr</span>
+                                        </a>
+                                        <a class="cps-mega-cell" asp-controller="Customer" asp-action="Warranty">
+                                            <i class="bi bi-upc-scan text-primary"></i>
+                                            <span class="cps-mega-cell-text">Tra cứu bảo hành IMEI</span>
+                                        </a>
+                                        <a class="cps-mega-cell" asp-controller="Customer" asp-action="Orders">
+                                            <i class="bi bi-box-seam text-success"></i>
+                                            <span class="cps-mega-cell-text">Tra cứu đơn hàng</span>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Footer Bar: Tóm tắt lựa chọn kết hợp & Hành động -->
+                            <div class="cps-mega-footer">
+                                <div class="cps-mega-summary" id="megaFilterSummary">
+                                    <i class="bi bi-sliders2 text-danger me-1"></i>
+                                    <span>Chọn Hãng và/hoặc Mức giá để lọc nhanh</span>
+                                </div>
+                                <div class="cps-mega-actions">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold" id="btnMegaReset">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Đặt lại
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-danger rounded-pill px-3 fw-bold" id="btnMegaApply">
+                                        <i class="bi bi-search me-1"></i>Tìm sản phẩm ngay
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Search Bar -->

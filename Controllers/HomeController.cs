@@ -20,18 +20,19 @@ namespace BTL_PTTKYC.Controllers
             _promotionRepo = promotionRepo;
         }
 
-        public IActionResult Index(string? keyword = null, int? brandId = null, int? categoryId = null, string? series = null, string? priceRange = null, string? sort = null)
+        public IActionResult Index(string? keyword = null, int? brandId = null, string? brand = null, int? categoryId = null, string? series = null, string? priceRange = null, string? sort = null)
         {
             try
             {
                 if (categoryId == 5) categoryId = 3;
 
-                var products = _productRepo.GetAllProducts(keyword, brandId, categoryId, false, series, priceRange, sort);
+                var products = _productRepo.GetAllProducts(keyword, brandId, categoryId, false, series, priceRange, sort, brand);
                 ViewBag.Brands = _productRepo.GetBrands();
                 ViewBag.Categories = _productRepo.GetCategories();
                 ViewBag.Promotions = _promotionRepo.GetActivePromotions();
                 ViewBag.CurrentKeyword = keyword;
                 ViewBag.CurrentBrandId = brandId;
+                ViewBag.CurrentBrand = brand;
                 ViewBag.CurrentCategoryId = categoryId;
                 ViewBag.CurrentSeries = series;
                 ViewBag.CurrentPriceRange = priceRange;
