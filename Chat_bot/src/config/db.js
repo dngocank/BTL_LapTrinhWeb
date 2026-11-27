@@ -1,91 +1,125 @@
-const dotenv = require('dotenv');
-const path = require('path');
+import sql from 'mssql';
+import dotenv from 'dotenv';
+import { execFile } from 'child_process';
+import util from 'util';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, '../../.env') });
+const execFileAsync = util.promisify(execFile);
 
-let sql;
-let pool = null;
-let isConnected = false;
+const config = {
+  user: process.env.DB_USER || 'sa',
+  password: process.env.DB_PASSWORD || '',
+  server: process.env.DB_SERVER || 'localhost',
+  port: parseInt(process.env.DB_PORT || '1433', 10),
+  database: process.env.DB_NAME || 'FashionStore',
+  options: {
+    encrypt: process.env.DB_ENCRYPT === 'true',
+    trustServerCertificate: process.env.DB_TRUST_SERVER_CERTIFICATE !== 'false',
+    enableArithAbort: true,
+    connectTimeout: 2000,
+  },
+  pool: {
+    max: 10,
+    min: 0,
+    idleTimeoutMillis: 30000,
+  },
+};
 
-const DB_SERVER = process.env.DB_SERVER || 'localhost';
-const DB_NAME = process.env.DB_NAME || 'PhoneStoreDB';
-const DB_USER = process.env.DB_USER || '';
-const DB_PASSWORD = process.env.DB_PASSWORD || '';
-const DB_PORT = parseInt(process.env.DB_PORT, 10) || 1433;
+let poolPromise = null;
+let useFallbackRunner = false;
 
-async function getPool() {
-  if (pool && isConnected) return pool;
+/**
+ * Lấy pool kết nối MSSQL (TCP/IP cho Docker / Production)
+ */
+export async function getDbPool() {
+  if (useFallbackRunner) return null;
 
-  try {
-    // Neu co user & password -> dung driver tedious chuan
-    if (DB_USER && DB_PASSWORD) {
-      sql = require('mssql');
-      const config = {
-        user: DB_USER,
-        password: DB_PASSWORD,
-        server: DB_SERVER.includes('\\') ? DB_SERVER.split('\\')[0] : DB_SERVER,
-        database: DB_NAME,
-        port: DB_PORT,
-        options: {
-          instanceName: DB_SERVER.includes('\\') ? DB_SERVER.split('\\')[1] : undefined,
-          encrypt: process.env.DB_ENCRYPT === 'true',
-          trustServerCertificate: process.env.DB_TRUST_SERVER_CERTIFICATE !== 'false'
-        }
-      };
-      pool = await sql.connect(config);
-      isConnected = true;
-      console.log(`[Database] Đã kết nối PhoneStoreDB qua SQL Auth (${DB_SERVER})`);
-      return pool;
-    }
-
-    // Mặc định dùng Windows Authentication (Trusted Connection qua ODBC Driver)
-    sql = require('mssql/msnodesqlv8');
-    const cleanServer = DB_SERVER.replace(/\\\\+/g, '\\');
-    const connStr = `Driver={ODBC Driver 17 for SQL Server};Server=${cleanServer};Database=${DB_NAME};Trusted_Connection=yes;`;
-    pool = await sql.connect({ connectionString: connStr });
-    isConnected = true;
-    console.log(`[Database] Đã kết nối PhoneStoreDB qua Windows Auth (${cleanServer})`);
-    return pool;
-  } catch (err) {
-    console.warn(`[Database] Chưa thể kết nối PhoneStoreDB: ${err.message}. Chuyển sang chế độ chạy an toàn (Offline cache fallback).`);
-    isConnected = false;
-    return null;
+  if (!poolPromise) {
+    poolPromise = sql.connect(config)
+      .then(pool => {
+        console.log(`[SQL Server] ✅ Đã kết nối TCP thành công: ${config.database} tại ${config.server}:${config.port}`);
+        return pool;
+      })
+      .catch(err => {
+        console.warn(`[SQL Server] TCP/IP chưa mở trên cổng ${config.port}. Kích hoạt chế độ Native ADO.NET Runner...`);
+        poolPromise = null;
+        useFallbackRunner = true;
+        return null;
+      });
   }
+  return poolPromise;
 }
 
-async function executeQuery(queryText, params = {}) {
+/**
+ * Thực thi câu lệnh SQL với cơ chế Dual-Mode:
+ * Ưu tiên: Pool TCP/IP (khi chạy Docker / Production)
+ * Dự phòng: Native ADO.NET Runner (khi chạy local SQLEXPRESS trên Windows)
+ */
+export async function executeQuery(queryText, inputs = {}) {
+  // 1. Thử qua mssql Pool TCP nếu khả dụng
+  if (!useFallbackRunner) {
+    try {
+      const pool = await getDbPool();
+      if (pool) {
+        const request = pool.request();
+        for (const [key, value] of Object.entries(inputs)) {
+          request.input(key, value);
+        }
+        const result = await request.query(queryText);
+        return result.recordset || [];
+      }
+    } catch (err) {
+      console.warn('[SQL Pool] Thất bại, chuyển sang Native Runner:', err.message);
+      useFallbackRunner = true;
+    }
+  }
+
+  // 2. Chế độ dự phòng: Thực thi qua queryRunner.ps1 (ADO.NET)
   try {
-    const currentPool = await getPool();
-    if (!currentPool) {
-      throw new Error('Database not connected');
+    let finalQuery = queryText;
+    for (const [key, value] of Object.entries(inputs)) {
+      const safeVal = String(value).replace(/'/g, "''");
+      const regex = new RegExp(`@${key}\\b`, 'g');
+      finalQuery = finalQuery.replace(regex, `N'${safeVal}'`);
     }
 
-    const request = currentPool.request();
-    for (const [key, val] of Object.entries(params)) {
-      request.input(key, val);
+    const scriptPath = path.join(__dirname, 'queryRunner.ps1');
+    const serverInstance = process.env.DB_SERVER || 'localhost';
+    const dbName = process.env.DB_NAME || 'PhoneStoreDB';
+    const dbUser = process.env.DB_USER || 'sa';
+    const dbPass = process.env.DB_PASSWORD || '';
+
+    const args = [
+      '-NoProfile',
+      '-ExecutionPolicy', 'Bypass',
+      '-File', scriptPath,
+      '-Server', serverInstance,
+      '-Database', dbName,
+      '-User', dbUser,
+      '-Password', dbPass,
+      '-Query', finalQuery
+    ];
+
+    const { stdout } = await execFileAsync('powershell', args, {
+      maxBuffer: 20 * 1024 * 1024,
+      encoding: 'utf8',
+      timeout: 5000
+    });
+
+    const output = stdout.trim();
+    if (!output || output === '[]') {
+      return [];
     }
 
-    const result = await request.query(queryText);
-    return result.recordset || [];
+    return JSON.parse(output);
   } catch (error) {
-    console.error(`[Database Query Error]:`, error.message);
+    console.error('[Native Runner] Lỗi thực thi:', error.message);
     throw error;
   }
 }
 
-async function checkHealth() {
-  try {
-    const currentPool = await getPool();
-    if (!currentPool) return false;
-    const res = await currentPool.request().query('SELECT 1 AS Health');
-    return res && res.recordset && res.recordset.length > 0;
-  } catch {
-    return false;
-  }
-}
-
-module.exports = {
-  getPool,
-  executeQuery,
-  checkHealth,
-  isDbConnected: () => isConnected
-};
+export { sql };

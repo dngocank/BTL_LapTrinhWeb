@@ -63,7 +63,7 @@ namespace BTL_PTTKYC.Controllers
             string microserviceUrl = _configuration["Groq:MicroserviceUrl"] ?? "http://localhost:3001";
             try
             {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3.5));
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
                 var proxyPayload = JsonConvert.SerializeObject(new
                 {
                     message = userMessage,
@@ -75,8 +75,7 @@ namespace BTL_PTTKYC.Controllers
                 if (response.IsSuccessStatusCode)
                 {
                     var responseJson = await response.Content.ReadAsStringAsync();
-                    var jsonObj = JObject.Parse(responseJson);
-                    return Ok(jsonObj);
+                    return Content(responseJson, "application/json", Encoding.UTF8);
                 }
             }
             catch (Exception ex)

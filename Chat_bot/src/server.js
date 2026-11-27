@@ -1,53 +1,57 @@
-const express = require('express');
-const cors = require('cors');
-const path = require('path');
-const dotenv = require('dotenv');
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import chatRoutes from './routes/chatRoutes.js';
+import { getDbPool } from './config/db.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 dotenv.config({ path: path.join(__dirname, '../.env') });
-
-const chatRoutes = require('./routes/chatRoutes');
-const { getPool, checkHealth } = require('./config/db');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Middleware
-app.use(cors({ origin: '*' }));
+// Middlewares
+app.use(cors());
 app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-
-// Serve static files (public)
 app.use(express.static(path.join(__dirname, '../public')));
 
 // Routes
 app.use('/api', chatRoutes);
 
-// Root route redirects or serves index.html
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/index.html'));
+// Middleware xử lý lỗi tập trung (ngăn chặn crash khi nhận JSON lỗi hoặc request bất thường)
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ error: 'Dữ liệu JSON không hợp lệ.' });
+  }
+  console.error('[Server Error]', err);
+  return res.status(500).json({ error: 'Lỗi máy chủ nội bộ.', details: err.message });
 });
 
-// Start server
-async function startServer() {
-  console.log('========================================================');
-  console.log('  ĐANG KHỞI ĐỘNG KITTYBOT AI MICROSERVICE (PORT ' + PORT + ')');
-  console.log('========================================================');
+// Bảo vệ tiến trình chống crash do lỗi không mong muốn
+process.on('uncaughtException', (err) => {
+  console.error('[Uncaught Exception]', err);
+});
 
-  // Thử kết nối Database
+process.on('unhandledRejection', (reason) => {
+  console.error('[Unhandled Rejection]', reason);
+});
+
+// Khởi động server
+app.listen(PORT, async () => {
+  console.log('====================================================');
+  console.log(`🤖 Fashion Store AI Chatbot Server đang chạy tại:`);
+  console.log(`👉 Local URL: http://localhost:${PORT}`);
+  console.log(`👉 Health check: http://localhost:${PORT}/api/health`);
+  console.log('====================================================');
+
+  // Thử kết nối SQL Server lúc khởi động
   try {
-    await getPool();
-    const isDbOk = await checkHealth();
-    console.log(`[SQL Server] Trạng thái PhoneStoreDB: ${isDbOk ? '✅ SẴN SÀNG' : '⚠️ CHƯA KẾT NỐI'}`);
+    await getDbPool();
   } catch (err) {
-    console.warn('[SQL Server] Cảnh báo kết nối ban đầu:', err.message);
+    console.warn(`[LƯU Ý] Chưa kết nối được SQL Server ngay lúc này. Chatbot vẫn chạy và sẽ thử lại khi có yêu cầu.`);
   }
-
-  app.listen(PORT, () => {
-    console.log(`[KittyBot Server] Đang chạy tại: http://localhost:${PORT}`);
-    console.log(`[Health Check] http://localhost:${PORT}/api/health`);
-    console.log(`[Test UI]     http://localhost:${PORT}/index.html`);
-    console.log('========================================================\n');
-  });
-}
-
-startServer();
+});
